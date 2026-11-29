@@ -1391,9 +1391,9 @@ export class IsoMap {
 
   /** Start of the intro: high above Vienna, the whole city in view */
   introView(): IsoView {
-    // Start over central Vienna so the city and its district outlines are visible before the flight to the Grätzl.
-    const centre = lonLatToLocal(16.3705, 48.2145)
-    return { x: centre.x, z: centre.z, distance: this.distanceForZoom(12.5), pitch: 0, bearing: 0 }
+    // already close above the Grätzl, straight from above (its neighbourhood around it)
+    const centre = lonLatToLocal(16.3592, 48.2255)
+    return { x: centre.x, z: centre.z, distance: this.distanceForZoom(14.8), pitch: 0, bearing: 0 }
   }
 
   /**
