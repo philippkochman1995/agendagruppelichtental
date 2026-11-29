@@ -304,16 +304,17 @@ function planRibbon(plan: StreetPlan, u0 = 0, u1 = 1) {
 const FLOW_PERIOD = 12
 
 /** Strip along a route, shifted sideways to its right-hand side; u runs in travel direction (one texture period = FLOW_PERIOD m). */
-function flowRibbon(route: [number, number][], width: number, shift: number, capped = false) {
+function flowRibbon(route: [number, number][], width: number, shift: number, capped: boolean | [boolean, boolean] = false) {
+  const [capStart, capEnd] = Array.isArray(capped) ? capped : [capped, capped]
   const points = route.map(([x, y]) => new THREE.Vector3(x, 1.0, -y))
   const lengths = [0]
   for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + points[i].distanceTo(points[i - 1]))
   // capped (areas such as pedestrian zones): both ends reach half a width further, so zones meeting at a crossing close up
-  if (capped && points.length > 1) {
+  if ((capStart || capEnd) && points.length > 1) {
     const first = new THREE.Vector3().subVectors(points[0], points[1]).setY(0).normalize()
     const last = new THREE.Vector3().subVectors(points[points.length - 1], points[points.length - 2]).setY(0).normalize()
-    points[0].addScaledVector(first, width / 2)
-    points[points.length - 1].addScaledVector(last, width / 2)
+    if (capStart) points[0].addScaledVector(first, width / 2)
+    if (capEnd) points[points.length - 1].addScaledVector(last, width / 2)
   }
   const normalOf = (a: THREE.Vector3, b: THREE.Vector3) => {
     const tangent = new THREE.Vector3().subVectors(b, a).setY(0).normalize()
@@ -386,6 +387,79 @@ function lanePath(route: [number, number][], shift: number): [number, number][] 
   }
   path.push(shifted[shifted.length - 1])
   return path
+}
+
+/** how far a lane runs on into the lane it joins (m), fading out there, so it does not end in nothing at a junction */
+const JOIN_REACH = 16
+
+/** A point `reach` metres from route[k] towards route[k + step] */
+function pointAlong(route: [number, number][], k: number, step: 1 | -1, reach: number): [number, number] {
+  const [ax, ay] = route[k], [bx, by] = route[k + step]
+  const length = Math.hypot(bx - ax, by - ay) || 1
+  const t = Math.min(1, reach / length)
+  return [ax + (bx - ax) * t, ay + (by - ay) * t]
+}
+
+/**
+ * One-way lanes that end where another lane carries on (or branch off one) get a short piece into / out of that lane,
+ * so the arrows curve round the corner into the stream. Returns the route and how many metres fade out at each end.
+ */
+function joinLanes(flows: TrafficFlow[]) {
+  const same = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5
+  const oneWay = flows.filter((flow) => !flow.both)
+  return flows.map((flow) => {
+    const route = [...flow.path]
+    let fadeStart = 0, fadeEnd = 0
+    if (flow.both) return { route, fadeStart, fadeEnd }
+    const first = route[0], last = route[route.length - 1]
+    // the end: the lane it runs into goes on from here
+    for (const other of oneWay) {
+      if (other === flow) continue
+      const k = other.path.findIndex((point) => same(point, last))
+      if (k >= 0 && k < other.path.length - 1) { route.push(pointAlong(other.path, k, 1, JOIN_REACH)); fadeEnd = JOIN_REACH; break }
+    }
+    // the start: it branches off a lane that passes here (unless another lane already ends here and leads into it)
+    const fedHere = oneWay.some((other) => other !== flow && same(other.path[other.path.length - 1], first))
+    if (!fedHere) {
+      for (const other of oneWay) {
+        if (other === flow) continue
+        const k = other.path.findIndex((point) => same(point, first))
+        if (k > 0) { route.unshift(pointAlong(other.path, k, -1, JOIN_REACH)); fadeStart = JOIN_REACH; break }
+      }
+    }
+    return { route, fadeStart, fadeEnd }
+  })
+}
+
+/** Soft ends for the pieces of a lane that run into the lane it joins (attribute laneFade, 0..1) */
+function withLaneFade(geometry: THREE.BufferGeometry, path: [number, number][], fadeStart: number, fadeEnd: number) {
+  const lengths = [0]
+  for (let i = 1; i < path.length; i++) lengths.push(lengths[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]))
+  const total = lengths[lengths.length - 1]
+  const values: number[] = []
+  lengths.forEach((d) => {
+    const a = fadeStart > 0 ? Math.min(1, d / fadeStart) : 1
+    const b = fadeEnd > 0 ? Math.min(1, (total - d) / fadeEnd) : 1
+    const v = Math.max(0, Math.min(a, b))
+    values.push(v, v)
+  })
+  geometry.setAttribute('laneFade', new THREE.Float32BufferAttribute(values, 1))
+  return geometry
+}
+
+/** Shows laneFade on top of the growing along the route */
+function fadesJoins(material: THREE.MeshBasicMaterial) {
+  const grow = material.onBeforeCompile
+  material.onBeforeCompile = (shader, renderer) => {
+    grow.call(material, shader, renderer)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float laneFade;\nvarying float vLaneFade;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLaneFade = laneFade;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLaneFade;')
+      .replace('#include <dithering_fragment>', 'gl_FragColor.a *= vLaneFade;\n#include <dithering_fragment>')
+  }
+  material.customProgramCacheKey = () => 'traffic-lane-joins'
 }
 
 /** Lets a ribbon grow along its route: everything beyond `uniform.value` (0..1 of the route) is still hidden, with a soft edge. */
@@ -527,6 +601,34 @@ function routeBetween(route: [number, number][], from: number, to: number): [num
   }
   out.push(pointAt(to))
   return out
+}
+
+/** width of the green pedestrian zones (m), see buildPedestrianZones */
+const PEDESTRIAN_WIDTH = 9
+
+/**
+ * If an area lies (mostly) on a pedestrian zone of the new concept, the same stretch of that green strip, so both line up
+ * exactly: from where the area starts to where it ends along the street, as wide as the strip. Null for any other area.
+ */
+function stripOnPedestrianZone(ring: [number, number][]) {
+  // only the larger areas (squares, gardens, whole street stretches); a single parking bay keeps its own shape
+  if (ringArea(ring) < 120) return null
+  for (const route of trafficConcepts.neu.pedestrian ?? []) {
+    const hits = ring.map(([x, y]) => projectOnRoute(route, x, y))
+    if (hits.filter((hit) => hit.dist < PEDESTRIAN_WIDTH * 0.85).length < ring.length * 0.7) continue
+    const alongs = hits.map((hit) => hit.along)
+    const from = Math.min(...alongs), to = Math.max(...alongs)
+    if (to - from < 3) continue
+    const geometry = flowRibbon(routeBetween(route, from, to), PEDESTRIAN_WIDTH, 0)
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute
+    const left: [number, number][] = [], right: [number, number][] = []
+    for (let i = 0; i < position.count; i += 2) {
+      left.push([position.getX(i), -position.getZ(i)])
+      right.push([position.getX(i + 1), -position.getZ(i + 1)])
+    }
+    return { geometry, ring: [...left, ...right.reverse(), left[0]] }
+  }
+  return null
 }
 
 /** Reznicekgasse from Liechtensteinstraße to the Badgasse corner (local metres, x east, y north) */
@@ -909,17 +1011,19 @@ export class IsoMap {
       map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2,
     })
     growsAlongRoute(material, this.trafficReveal)
-    const add = (route: [number, number][], shift: number) => {
-      const mesh = new THREE.Mesh(flowRibbon(lanePath(route, shift), 8, 0), material)
+    fadesJoins(material)
+    const add = (route: [number, number][], shift: number, fadeStart = 0, fadeEnd = 0) => {
+      const path = lanePath(route, shift)
+      const mesh = new THREE.Mesh(withLaneFade(flowRibbon(path, 8, 0), path, fadeStart, fadeEnd), material)
       mesh.renderOrder = 40
       this.scene.add(mesh)
       this.trafficMeshes.push(mesh)
     }
-    concept.flows.forEach((flow: TrafficFlow) => {
-      if (flow.both) {
-        add(flow.path, 4.4)
-        add([...flow.path].reverse(), 4.4)
-      } else add(flow.path, 0)
+    joinLanes(concept.flows).forEach(({ route, fadeStart, fadeEnd }, i) => {
+      if (concept.flows[i].both) {
+        add(route, 4.4)
+        add([...route].reverse(), 4.4)
+      } else add(route, 0, fadeStart, fadeEnd)
     })
     // pedestrian zones come in a moment after the lanes (or not at all while the tour has not reached them)
     this.buildPedestrianZones(growing ? 1000 : 0, growing)
@@ -942,6 +1046,35 @@ export class IsoMap {
     this.buildPedestrianZones(0, animate)
   }
 
+  /**
+   * The green strip of one pedestrian zone. Where it meets another zone it reaches into the crossing (so they close up);
+   * where it ends at a street that stays open to traffic it stops at the corner of the houses, not in the middle of that street.
+   */
+  private pedestrianRibbon(route: [number, number][], all: [number, number][][]) {
+    const joins = (point: [number, number]) => all.some((other) => other !== route && other.some((p) => Math.hypot(p[0] - point[0], p[1] - point[1]) < 1))
+    const buildings = this.garageInput?.buildings ?? []
+    const total = route.slice(1).reduce((sum, point, i) => sum + Math.hypot(point[0] - route[i][0], point[1] - route[i][1]), 0)
+    const pointAt = (distance: number) => routeBetween(route, distance, distance)[0]
+    // walk in from the end until a house stands beside the strip: that is the corner the strip should end at
+    const cornerFrom = (end: 'start' | 'end') => {
+      for (let step = 0; step <= 18; step += 0.5) {
+        const d = end === 'start' ? step : total - step
+        const [x, y] = pointAt(d)
+        const [nx, ny] = pointAt(Math.min(total, d + 1))
+        const [px, py] = pointAt(Math.max(0, d - 1))
+        const length = Math.hypot(nx - px, ny - py) || 1
+        const sideX = -(ny - py) / length, sideY = (nx - px) / length
+        const reach = PEDESTRIAN_WIDTH / 2 + 3.5
+        if ([1, -1].some((side) => buildings.some((ring) => inside(ring, x + sideX * reach * side, y + sideY * reach * side)))) return step
+      }
+      return 0
+    }
+    const startJoins = joins(route[0]), endJoins = joins(route[route.length - 1])
+    const from = startJoins ? 0 : cornerFrom('start')
+    const to = endJoins ? total : total - cornerFrom('end')
+    return flowRibbon(from > 0 || to < total ? routeBetween(route, from, to) : route, PEDESTRIAN_WIDTH, 0, [startJoins, endJoins])
+  }
+
   private buildPedestrianZones(delay: number, animate: boolean) {
     const pedestrian = this.trafficMode ? trafficConcepts[this.trafficMode].pedestrian : undefined
     if (!pedestrian || !this.pedestrianWanted) return
@@ -955,7 +1088,7 @@ export class IsoMap {
     this.trafficPedMaterial = material
     if (animate) this.pedAnim = { start: performance.now(), delay }
     pedestrian.forEach((route) => {
-      const mesh = new THREE.Mesh(flowRibbon(route, 9, 0, true), material)
+      const mesh = new THREE.Mesh(this.pedestrianRibbon(route, pedestrian), material)
       mesh.renderOrder = 39
       this.scene.add(mesh)
       this.pedMeshes.push(mesh)
@@ -972,7 +1105,7 @@ export class IsoMap {
       const texture = pedestrianTexture()
       this.basePedMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
       trafficConcepts.neu.pedestrian?.forEach((route) => {
-        const mesh = new THREE.Mesh(flowRibbon(route, 9, 0, true), this.basePedMaterial!)
+        const mesh = new THREE.Mesh(this.pedestrianRibbon(route, trafficConcepts.neu.pedestrian!), this.basePedMaterial!)
         mesh.renderOrder = 39
         this.scene.add(mesh)
         this.basePedMeshes.push(mesh)
@@ -1342,16 +1475,6 @@ export class IsoMap {
     })
   }
 
-  /** Fly so that the given ground box fills the view */
-  flyToBounds(bounds: THREE.Box3, duration = 1100) {
-    const center = bounds.getCenter(new THREE.Vector3())
-    const size = bounds.getSize(new THREE.Vector3())
-    const extent = Math.max(size.x, size.z, 40)
-    // the angle stays as it is (no tilting): only the centre and the distance change
-    const { pitch, bearing } = this.currentView()
-    return this.flyTo({ x: center.x, z: center.z, distance: extent * 2.3, pitch, bearing }, duration)
-  }
-
   /** Start screen: the Grätzl looks like the rest of the city; it gets its houses and colours once you fly in */
   setGraetzlHighlighted(highlighted: boolean) {
     this.graetzlHighlighted = highlighted
@@ -1411,8 +1534,9 @@ export class IsoMap {
         for (const line of lines) {
           const points = line.map(([lon, lat]) => lonLatToLocal(lon, lat))
           if (points.length < 2) continue
-          const mesh = new THREE.Mesh(ribbon(points, 2.6, 0.35), makeMaterial(0.75))
-          mesh.renderOrder = 3
+          // above the green pedestrian zones (renderOrder 39, 1 m up)
+          const mesh = new THREE.Mesh(ribbon(points, 2.6, 1.15), makeMaterial(0.75))
+          mesh.renderOrder = 42
           group.add(mesh)
           this.pickables.push({ mesh, feature: { layer, category, properties, bounds: new THREE.Box3().setFromPoints(points) } })
         }
@@ -1425,14 +1549,23 @@ export class IsoMap {
             const point = lonLatToLocal(lon, lat)
             return [point.x, -point.z] as [number, number]
           }))
-          const shapeGeometry = new THREE.ShapeGeometry(toShape(local))
-          shapeGeometry.rotateX(-Math.PI / 2)
-          shapeGeometry.translate(0, 0.3, 0)
+          // an area drawn onto a pedestrian zone follows that green strip exactly (the drawings are only roughly placed)
+          const strip = stripOnPedestrianZone(local[0])
+          let shapeGeometry: THREE.BufferGeometry
+          if (strip) {
+            shapeGeometry = strip.geometry
+            local[0] = strip.ring
+          } else {
+            shapeGeometry = new THREE.ShapeGeometry(toShape(local))
+            shapeGeometry.rotateX(-Math.PI / 2)
+          }
+          // the marked areas lie above the green pedestrian zones (renderOrder 39, 1 m up), so they stay visible
+          shapeGeometry.translate(0, strip ? 0.1 : 1.1, 0)
           const mesh = new THREE.Mesh(shapeGeometry, makeMaterial(layer.id === 'stay' ? 0.32 : 0.24))
-          mesh.renderOrder = 2
+          mesh.renderOrder = 41
           group.add(mesh)
           const outline = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints(local[0].map(([x, y]) => new THREE.Vector3(x, 0.4, -y))),
+            new THREE.BufferGeometry().setFromPoints(local[0].map(([x, y]) => new THREE.Vector3(x, 1.2, -y))),
             new THREE.LineBasicMaterial({ color: category.color, transparent: true, opacity: 0 }),
           )
           ;(outline.material as THREE.LineBasicMaterial).userData = { baseOpacity: 0.9, targetOpacity: this.revealed ? 0.9 : 0 }
@@ -2074,9 +2207,8 @@ export class IsoMap {
     }
     const hit = this.pick(event)
     this.hideInfoTooltip()
-    // the park zooms in; everything else just shows its text at the spot (like on hover), no panel
-    if (hit && hit.feature.layer.id === 'stay') this.callbacks.onFeatureClick({ ...hit.feature, zoneName: this.zoneAt(hit.feature.bounds.getCenter(new THREE.Vector3()))?.name })
-    else if (hit) this.showInfoTooltip(hit.feature, event.clientX, event.clientY)
+    // every area just shows its text at the spot (like on hover): no zooming in and out, no panel
+    if (hit) this.showInfoTooltip(hit.feature, event.clientX, event.clientY)
     else this.callbacks.onBackgroundClick()
   }
 

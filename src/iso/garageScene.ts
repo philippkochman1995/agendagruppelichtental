@@ -29,8 +29,10 @@ export interface GarageInput {
 
 /** Garage Liechtensteinstraße 87–89 (OpenStreetMap address point), in case the house is missing */
 const GARAGE: [number, number] = [-122, -69]
-/** Car-sharing spots, laid onto the nearest street: Fechtergasse (the tour looks there), Lichtentaler Gasse at the park, Badgasse */
-const SHARING_SPOTS: [number, number][] = [[-63, -141], [-7, 17], [52, 150]]
+/** Car-sharing spots, laid onto the nearest street: Fechtergasse (the tour looks there), Reznicekgasse just before the Badgasse
+ * (clear of the dance floor and the pond the neighbours drew further west), Wiesengasse a little south of the Reznicekgasse
+ * (further apart from the second one). Not at the park by the church: the Lichtentaler Gasse there becomes a pedestrian zone. */
+const SHARING_SPOTS: [number, number][] = [[-63, -141], [30, 172], [-6, 120]]
 /** Loading zones of the traffic concept (positions read off the plan, about ±10 m; laid onto the nearest street when built) */
 const LOADING_ZONES: { at: [number, number]; length: number }[] = [
   { at: [-108.6, 221], length: 13 },

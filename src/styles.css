@@ -291,7 +291,8 @@ button { color: inherit; }
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 13px 0 9px;
   border: 0; border-radius: 999px; background: rgba(255, 250, 241, .92); color: #003c2b;
   box-shadow: 0 3px 12px rgba(0, 40, 28, .14); cursor: pointer;
-  font: 700 13px/1 'Figtree', system-ui, sans-serif;
+  /* the same type size as the Icons | Pläne switch */
+  font: 700 12px/1 'Figtree', system-ui, sans-serif;
   opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-5px);
   transition: opacity .2s ease, transform .2s ease, visibility .2s;
 }

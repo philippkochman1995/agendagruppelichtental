@@ -446,19 +446,6 @@ function App() {
     click: (feature: IsoFeature) => {
       const iso = isoRef.current
       if (!iso) return
-      if (feature.layer.id === 'stay') {
-        if (parkFocusedRef.current) {
-          returnToOverview()
-          return
-        }
-        closeDetail()
-        parkFocusedRef.current = true
-        zoneFocusedRef.current = true
-        setIsZoneFocused(true)
-        setAudioScene('park', true)
-        void iso.flyToBounds(feature.bounds)
-        return
-      }
       if (!featureHasDetail(feature.properties)) return
       playModalClick()
       openDetail({

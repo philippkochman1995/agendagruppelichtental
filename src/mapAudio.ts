@@ -22,6 +22,21 @@ function createNoiseSource(context: AudioContext) {
   return source
 }
 
+/** Brown noise (white noise summed up): the deep, soft roar of a road, without the hiss of white noise */
+function createBrownNoiseSource(context: AudioContext) {
+  const buffer = context.createBuffer(1, context.sampleRate * 4, context.sampleRate)
+  const data = buffer.getChannelData(0)
+  let last = 0
+  for (let index = 0; index < data.length; index += 1) {
+    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02
+    data[index] = last * 3.5
+  }
+  const source = context.createBufferSource()
+  source.buffer = buffer
+  source.loop = true
+  return source
+}
+
 function stopNodes(nodes: Array<AudioNode | AudioScheduledSourceNode>, gain?: GainNode) {
   const context = gain?.context
   if (gain && context) {
@@ -207,38 +222,60 @@ export function playModalClickSound(runtime: AudioRuntime) {
 }
 
 /** A car passing by: filtered noise swelling up and away, with a falling engine tone */
-function playCarPass(context: AudioContext, out: AudioNode, loudness: number) {
+/**
+ * One vehicle driving past: tyre roar (brown noise through a band that opens as it comes close), a low engine hum that
+ * drops a little in pitch as it passes (Doppler) and a pan from one side to the other. Unhurried, like 30–50 km/h in town.
+ */
+function playCarPass(context: AudioContext, out: AudioNode, loudness: number, heavy = false) {
   const start = context.currentTime
-  const length = 1.8 + Math.random() * 1.4
+  const length = (heavy ? 4.2 : 2.8) + Math.random() * 1.8
+  const peak = start + length * (0.45 + Math.random() * 0.1)
+  const end = start + length
+  const fromLeft = Math.random() < 0.5
+  const pan = context.createStereoPanner()
+  pan.pan.setValueAtTime(fromLeft ? -0.85 : 0.85, start)
+  pan.pan.linearRampToValueAtTime(fromLeft ? 0.85 : -0.85, end)
+  pan.connect(out)
   const gain = context.createGain()
   gain.gain.setValueAtTime(0.0001, start)
-  gain.gain.exponentialRampToValueAtTime(loudness, start + length * 0.45)
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length)
-  gain.connect(out)
-  const noise = createNoiseSource(context)
-  const filter = context.createBiquadFilter()
-  filter.type = 'bandpass'
-  filter.Q.value = 0.9
-  filter.frequency.setValueAtTime(380, start)
-  filter.frequency.linearRampToValueAtTime(720, start + length * 0.45)
-  filter.frequency.linearRampToValueAtTime(300, start + length)
-  noise.connect(filter).connect(gain)
+  gain.gain.exponentialRampToValueAtTime(loudness * 0.35, peak - length * 0.18)
+  gain.gain.exponentialRampToValueAtTime(loudness, peak)
+  gain.gain.exponentialRampToValueAtTime(loudness * 0.3, peak + length * 0.14)
+  gain.gain.exponentialRampToValueAtTime(0.0001, end)
+  gain.connect(pan)
+
+  // tyres on asphalt: a harsh hiss that gets brighter as the car comes close
+  const tyres = createNoiseSource(context)
+  const tyreFilter = context.createBiquadFilter()
+  tyreFilter.type = 'bandpass'
+  tyreFilter.Q.value = 0.7
+  tyreFilter.frequency.setValueAtTime(heavy ? 500 : 800, start)
+  tyreFilter.frequency.exponentialRampToValueAtTime(heavy ? 1600 : 2600, peak)
+  tyreFilter.frequency.exponentialRampToValueAtTime(heavy ? 450 : 650, end)
+  const tyreGain = context.createGain()
+  tyreGain.gain.value = 0.55
+  tyres.connect(tyreFilter).connect(tyreGain).connect(gain)
+
   const engine = context.createOscillator()
   engine.type = 'sawtooth'
-  engine.frequency.setValueAtTime(95 + Math.random() * 40, start)
-  engine.frequency.linearRampToValueAtTime(70 + Math.random() * 20, start + length)
+  const pitch = heavy ? 48 + Math.random() * 12 : 70 + Math.random() * 30
+  engine.frequency.setValueAtTime(pitch * 1.04, start)
+  engine.frequency.setValueAtTime(pitch * 1.04, peak - 0.25)
+  engine.frequency.exponentialRampToValueAtTime(pitch * 0.95, peak + 0.35)
   const engineFilter = context.createBiquadFilter()
   engineFilter.type = 'lowpass'
-  engineFilter.frequency.value = 260
+  engineFilter.frequency.value = heavy ? 520 : 420
   const engineGain = context.createGain()
-  engineGain.gain.value = 0.35
+  engineGain.gain.value = heavy ? 0.45 : 0.3
   engine.connect(engineFilter).connect(engineGain).connect(gain)
-  noise.start(start)
+
+  const offset = Math.random() * 3
+  tyres.start(start, offset)
   engine.start(start)
-  noise.stop(start + length + 0.05)
-  engine.stop(start + length + 0.05)
+  tyres.stop(end + 0.05)
+  engine.stop(end + 0.05)
   window.setTimeout(() => {
-    try { noise.disconnect(); filter.disconnect(); engine.disconnect(); engineFilter.disconnect(); engineGain.disconnect(); gain.disconnect() } catch { /* already disconnected */ }
+    try { [tyres, tyreFilter, tyreGain, engine, engineFilter, engineGain, gain, pan].forEach((node) => node.disconnect()) } catch { /* already disconnected */ }
   }, (length + 0.3) * 1000)
 }
 
@@ -300,14 +337,32 @@ export function createTrafficAmbient(runtime: AudioRuntime, level: 'busy' | 'cal
   group.connect(master)
   group.gain.setTargetAtTime(level === 'busy' ? 0.95 : 0.78, context.currentTime, 0.25)
 
-  const road = createNoiseSource(context)
+  // the constant roar of the street in the distance: deep brown noise that swells and ebbs slowly, like traffic waves
+  const road = createBrownNoiseSource(context)
   const roadFilter = context.createBiquadFilter()
   roadFilter.type = 'lowpass'
-  roadFilter.frequency.value = level === 'busy' ? 900 : level === 'calm' ? 520 : 360
+  roadFilter.frequency.value = level === 'busy' ? 700 : level === 'calm' ? 450 : 320
   const roadGain = context.createGain()
-  roadGain.gain.value = level === 'busy' ? 0.3 : level === 'calm' ? 0.1 : 0.04
+  const roadLevel = level === 'busy' ? 0.55 : level === 'calm' ? 0.2 : 0.08
+  roadGain.gain.value = roadLevel
   road.connect(roadFilter).connect(roadGain).connect(group)
   road.start()
+  // the harsh hiss of many tyres on the street
+  const hiss = createNoiseSource(context)
+  const hissFilter = context.createBiquadFilter()
+  hissFilter.type = 'bandpass'
+  hissFilter.frequency.value = level === 'busy' ? 1800 : 1200
+  hissFilter.Q.value = 0.6
+  const hissGain = context.createGain()
+  hissGain.gain.value = level === 'busy' ? 0.09 : level === 'calm' ? 0.03 : 0.01
+  hiss.connect(hissFilter).connect(hissGain).connect(group)
+  hiss.start()
+  const wave = context.createOscillator()
+  wave.frequency.value = 0.07
+  const waveDepth = context.createGain()
+  waveDepth.gain.value = roadLevel * 0.35
+  wave.connect(waveDepth).connect(roadGain.gain)
+  wave.start()
 
   const timers: number[] = []
   const every = (min: number, max: number, play: () => void) => {
@@ -317,11 +372,13 @@ export function createTrafficAmbient(runtime: AudioRuntime, level: 'busy' | 'cal
     next()
   }
   if (level === 'busy') {
-    every(350, 1100, () => playCarPass(context, group, 0.22 + Math.random() * 0.12))
+    // a car every second or two, now and then a bus or a lorry; horns right away and every few seconds
+    every(800, 2400, () => playCarPass(context, group, 0.26 + Math.random() * 0.14, Math.random() < 0.15))
+    timers.push(window.setTimeout(() => playCarPass(context, group, 0.3), 200))
     every(2200, 5200, () => playHorn(context, group))
     timers.push(window.setTimeout(() => playHorn(context, group), 700))
   } else if (level === 'calm') {
-    every(3500, 7000, () => playCarPass(context, group, 0.1))
+    every(3500, 7000, () => playCarPass(context, group, 0.12))
     every(4000, 8000, () => playChirps(context, group))
   } else {
     every(900, 2600, () => playChirps(context, group))
@@ -331,7 +388,7 @@ export function createTrafficAmbient(runtime: AudioRuntime, level: 'busy' | 'cal
   return {
     stop: () => {
       timers.forEach((timer) => window.clearTimeout(timer))
-      stopNodes([road, roadFilter, roadGain, group], group)
+      stopNodes([road, roadFilter, roadGain, hiss, hissFilter, hissGain, wave, waveDepth, group], group)
     },
   }
 }
