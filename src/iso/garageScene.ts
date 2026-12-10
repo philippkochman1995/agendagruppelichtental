@@ -1,7 +1,7 @@
 // Garagen-Initiative: parked cars leave the streets of the Grätzl.
 // Bestand: the cars parked along the streets. Neu, step by step:
 // 1 Bahnhof: cars glide into the garage under the Franz-Josefs-Bahnhof (Althan Quartier) and line up there.
-// 2 Garage: cars glide into the garage Liechtensteinstraße 87–89 and line up inside the house.
+// 2 Garage: cars glide into a building on Reznicekgasse and line up inside.
 // 3 Sharing: car-sharing cars appear on three streets, a few private cars next to them disappear.
 // 4 Ladezonen: the loading zones of the traffic concept appear as yellow road markings, the cars on them leave.
 import * as THREE from 'three'
@@ -23,12 +23,14 @@ export interface GarageInput {
   green: Ring[]
   /** footprints of the Franz-Josefs-Bahnhof / Althan Quartier complex */
   station: Ring[]
-  /** footprints of the house with the garage Liechtensteinstraße 87–89 */
+  /** footprint of the selected building on Reznicekgasse */
   garage: Ring[]
+  /** height of its roof in the 3D map, so the blue footprint and cars remain visible from above */
+  garageRoofHeight: number
 }
 
-/** Garage Liechtensteinstraße 87–89 (OpenStreetMap address point), in case the house is missing */
-const GARAGE: [number, number] = [-122, -69]
+/** Fallback centre for the Reznicekgasse garage animation, in local metres. */
+const GARAGE: [number, number] = [-5, 185]
 /** Car-sharing spots, laid onto the nearest street: Fechtergasse (the tour looks there), Reznicekgasse just before the Badgasse
  * (clear of the dance floor and the pond the neighbours drew further west), Wiesengasse a little south of the Reznicekgasse
  * (further apart from the second one). Not at the park by the church: the Lichtentaler Gasse there becomes a pedestrian zone. */
@@ -43,7 +45,7 @@ const LOADING_ZONES: { at: [number, number]; length: number }[] = [
 /** the street that shows the problem today: Badgasse from the Reznicekgasse to the Lichtentaler Gasse, parked up on both sides */
 const JAM_STREET: [number, number][] = [[42.8, 184.8], [82.5, 41.2]]
 /** middle of the close-up on that street, and where its symbol stands */
-const JAM_CENTRE: [number, number] = [63.5, 111]
+export const JAM_CENTRE: [number, number] = [63.5, 111]
 /** how many cars of the parked-up Badgasse drive into the garage under the Bahnhof (the rest just fade away), so the step stays short */
 const JAM_TO_STATION = 16
 /** parked cars keep this far from the middle of a crossing (m) */
@@ -227,13 +229,13 @@ export class GarageScene {
   }
 
   /** A footprint in calm blue with its outline: a garage the cars move into (overlapping parts read as one area) */
-  private addFootprint(stage: GarageStage, rings: Ring[]) {
+  private addFootprint(stage: GarageStage, rings: Ring[], height = 0.8) {
     // overlapping parts must not get darker: the stencil lets each pixel be tinted only once per area
     const fillMaterial = this.keep(new THREE.MeshBasicMaterial({
-      color: '#2a6fd6', transparent: true, opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+      color: '#2a6fd6', transparent: true, opacity: stage === 'garage' ? 0.58 : 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
       stencilWrite: true, stencilRef: STAGE_INDEX[stage], stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
     }))
-    const lineMaterial = this.keep(new THREE.LineBasicMaterial({ color: '#2a6fd6', transparent: true, opacity: 0.7 }))
+    const lineMaterial = this.keep(new THREE.LineBasicMaterial({ color: '#2a6fd6', transparent: true, opacity: stage === 'garage' ? 0.95 : 0.7 }))
     // the parts of a house do not always meet exactly: small gaps enclosed by the house count as house
     const all = rings.flat()
     const minX = Math.min(...all.map((p) => p[0])) - 1, minY = Math.min(...all.map((p) => p[1])) - 1
@@ -270,7 +272,7 @@ export class GarageScene {
       gap.forEach((part) => part.dispose())
       merged.rotateX(-Math.PI / 2)
       const fill = new THREE.Mesh(merged, fillMaterial)
-      fill.position.y = 0.8
+      fill.position.y = height
       fill.renderOrder = 22
       this.addToStage(stage, fill)
     }
@@ -279,7 +281,7 @@ export class GarageScene {
       const geometry = this.keep(new THREE.ShapeGeometry(new THREE.Shape(cleanRing(ring).map(([x, y]) => new THREE.Vector2(x, y)))))
       geometry.rotateX(-Math.PI / 2)
       const fill = new THREE.Mesh(geometry, fillMaterial)
-      fill.position.y = 0.8
+      fill.position.y = height
       fill.renderOrder = 22
       this.addToStage(stage, fill)
       // only the outer edge of the whole area gets a line, not the seams between its parts
@@ -290,7 +292,7 @@ export class GarageScene {
         const nx = -(by - ay) / length * 0.7, ny = (bx - ax) / length * 0.7
         const mx = (ax + bx) / 2, my = (ay + by) / 2
         if (inArea(mx + nx, my + ny) === inArea(mx - nx, my - ny)) continue
-        edges.push(world(ax, ay, 1), world(bx, by, 1))
+        edges.push(world(ax, ay, height + 0.2), world(bx, by, height + 0.2))
       }
     })
     if (edges.length) {
@@ -383,7 +385,7 @@ export class GarageScene {
     const stationCentre: [number, number] = stationMain ? ringCentre(stationMain) : [215, -60]
     this.stationLabel = [stationCentre[0], stationCentre[1] + 30]
     if (stationMain) this.stationSlots = slotsIn([stationMain], JAM_TO_STATION, 7, 12)
-    // bays inside the house Liechtensteinstraße 87–89, along its longest wall
+    // bays inside the house in Reznicekgasse, along its longest wall
     const garageSlots = slotsIn(garage, 10, 4.2, 8.4)
     const garageMain = largest(garage)
     const garageCentre: [number, number] = garageMain ? ringCentre(garageMain) : GARAGE
@@ -434,10 +436,10 @@ export class GarageScene {
     this.addFootprint('station', station)
     this.addMark('station', 'parking', 'Garage nutzen', this.stationLabel[0], this.stationLabel[1], 4)
 
-    // --- 2 Garage Liechtensteinstraße: the house in the same blue, the cars park inside
-    this.addFootprint('garage', garage)
+    // --- 2 Garage Reznicekgasse: the house in the same blue, the cars park inside
+    this.addFootprint('garage', garage, this.input.garageRoofHeight + 0.8)
     const garageTop = garage.length ? Math.max(...garage.flatMap((ring) => ring.map((p) => p[1]))) : GARAGE[1]
-    this.addMark('garage', 'parking', 'Garage nutzen', garageCentre[0], garageTop - 3, 4)
+    this.addMark('garage', 'parking', 'Garage nutzen', garageCentre[0], garageTop - 3, this.input.garageRoofHeight + 4)
 
     // --- 3 Car sharing: three cars on marked spots
     const padGeometry = this.keep(new THREE.PlaneGeometry(6.4, 3))
@@ -543,7 +545,7 @@ export class GarageScene {
 
   private placeCar(car: Car, where: 'home' | 'target') {
     const spot = where === 'home' || !car.target ? car.home : car.target
-    car.object.position.copy(world(spot.x, spot.y))
+    car.object.position.copy(world(spot.x, spot.y, where === 'target' && car.stage === STAGE_INDEX.garage ? this.input.garageRoofHeight + 1.5 : 0))
     car.object.rotation.y = spot.angle
     car.object.scale.setScalar(CAR_SCALE)
     car.object.visible = where === 'home' || !car.vanish
@@ -588,7 +590,8 @@ export class GarageScene {
       } else {
         const { home, target } = car
         const distance = Math.hypot(target.x - home.x, target.y - home.y)
-        const position = world(home.x + (target.x - home.x) * eased, home.y + (target.y - home.y) * eased, Math.sin(Math.PI * t) * Math.min(40, 8 + distance * 0.12))
+        const roofRise = car.stage === STAGE_INDEX.garage ? (this.input.garageRoofHeight + 1.5) * eased : 0
+        const position = world(home.x + (target.x - home.x) * eased, home.y + (target.y - home.y) * eased, roofRise + Math.sin(Math.PI * t) * Math.min(40, 8 + distance * 0.12))
         car.object.position.copy(position)
         let turn = target.angle - home.angle
         while (turn > Math.PI) turn -= Math.PI * 2

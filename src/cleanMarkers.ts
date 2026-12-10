@@ -137,7 +137,7 @@ export function markerUrl(category: MapCategory, cluster = false) {
 }
 
 /** A round marker in its own colour with a white line glyph (drawn in a 24 × 24 box), like the category markers */
-function specialMarker(color: string, glyph: (ctx: CanvasRenderingContext2D) => void) {
+function specialMarker(color: string, glyph: (ctx: CanvasRenderingContext2D) => void, glyphColor = '#fff') {
   const element = canvas()
   const ctx = element.getContext('2d')!
   ctx.shadowColor = 'rgba(0, 60, 43, .18)'
@@ -157,8 +157,8 @@ function specialMarker(color: string, glyph: (ctx: CanvasRenderingContext2D) => 
   ctx.translate(40, 39)
   ctx.scale(1.6, 1.6)
   ctx.translate(-12, -12)
-  ctx.strokeStyle = '#fff'
-  ctx.fillStyle = '#fff'
+  ctx.strokeStyle = glyphColor
+  ctx.fillStyle = glyphColor
   ctx.lineWidth = 1.9
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -196,8 +196,8 @@ export function unicornMarkerUrl() {
   return unicornUrl
 }
 
-/** quotes of the neighbours: a plain speech bubble with a bold line, in a WhatsApp-like green of its own */
-export const QUOTE_COLOR = '#32c669'
+/** quotes of the neighbours: a yellow speech bubble, distinct from the green planting markers */
+export const QUOTE_COLOR = '#e9bc3e'
 let quoteUrl: string | null = null
 export function quoteMarkerUrl() {
   quoteUrl ??= specialMarker(QUOTE_COLOR, (ctx) => {
@@ -216,6 +216,6 @@ export function quoteMarkerUrl() {
     ctx.quadraticCurveTo(3.5, 4.5, 7, 4.5)
     ctx.closePath()
     ctx.stroke()
-  })
+  }, '#614400')
   return quoteUrl
 }

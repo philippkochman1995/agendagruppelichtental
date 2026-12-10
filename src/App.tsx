@@ -7,22 +7,24 @@ import { PosterBackdrop, PosterIntro } from './PosterIntro'
 // Select the active start screen design.
 const INTRO_THEME = 'poster' as 'poster' | 'green' | 'cloudy' | 'classic' | 'illustrated'
 import { createIntroCloudReveal } from './introCloudReveal'
-import { glyphDataUrl } from './cleanMarkers'
+import { markerUrl } from './cleanMarkers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TrafficMode } from './traffic'
 import { AboutPanel } from './AboutPanel'
-import { MapDock, SegmentedControl, readTourDone, writeTourDone, type AppMode, type GarageView, type TourInsets, type TreesView } from './MapDock'
-import { PARK_FOCUS, firstStepOf, firstTreeStepOf, garageSteps, tourSteps, treeSteps } from './trafficTour'
+import { MapDock, SegmentedControl, type AppMode, type GarageView, type TourInsets, type TreesView } from './MapDock'
+import { PARK_EXTENSION_FOCUS, PARK_FOCUS, firstStepOf, firstTreeStepOf, garageSteps, tourSteps, treeSteps } from './trafficTour'
 import { categories, initialVisibleCategoryIds, mapLayers } from './layers'
 import { featureHasDetail, getDemoDetail } from './demoDetails'
 import { MAP_LOOK } from './mapConfig'
 import { featureId, queryUrl } from './arcgis'
 import { gsap } from 'gsap'
-import { IsoMap, type IsoFeature } from './iso/IsoMap'
+import { IsoMap, lonLatToLocal, type IsoFeature } from './iso/IsoMap'
+import { JAM_CENTRE } from './iso/garageScene'
 import {
   createOverviewAmbient,
   createParkAmbient,
   createTrafficAmbient,
+  playMenuClickSound,
   playModalClickSound,
   playZoomSound,
   type AudioMode,
@@ -33,12 +35,59 @@ import type { CategoryId, FeatureSummary, GeoJsonFeatureCollection } from './typ
 /** Trees, Aktuell: close on the Lichtentaler Park and a little around it */
 const TREES_PARK_FOCUS = { x: 8, y: -5, width: 165, height: 175 }
 
+const trafficArrowPoint = lonLatToLocal(16.35625, 48.22750) // Liechtensteinstraße
+const parkArrowPoint = { x: 8, north: -5 } // Lichtentaler Park
+const cinemaPoint = lonLatToLocal(16.358, 48.227389) // Schubertkirche, Marktgasse 40
+const meetingPoint = { x: 8, north: -16 } // southern side of the Lichtentaler Park
+
+function positionThemeChoices(iso: IsoMap | null, choices: HTMLDivElement | null, stage: HTMLElement | null) {
+  if (!iso || !choices || !stage) return
+  const width = stage.clientWidth
+  const height = stage.clientHeight
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+  const points = [
+    { key: 'traffic', point: iso.projectGroundPoint(trafficArrowPoint.x, -trafficArrowPoint.z), dx: 32, dy: -42 },
+    { key: 'garages', point: iso.projectGroundPoint(JAM_CENTRE[0], JAM_CENTRE[1]), dx: 30, dy: -40 },
+    { key: 'trees', point: iso.projectGroundPoint(parkArrowPoint.x, parkArrowPoint.north), dx: -70, dy: 35 },
+    { key: 'ideas', point: iso.projectGroundPoint(parkArrowPoint.x, parkArrowPoint.north), dx: 72, dy: 35 },
+  ] as const
+  const layoutStamp = [width, height, ...points.flatMap(({ point }) => [Math.round(point.x), Math.round(point.y)])].join(':')
+  if (choices.dataset.layoutStamp === layoutStamp) return
+  choices.dataset.layoutStamp = layoutStamp
+  for (const { key, point, dx, dy } of points) {
+    const button = choices.querySelector<HTMLButtonElement>(`.map-theme-choice.is-${key}`)
+    if (!button) continue
+    const halfWidth = button.offsetWidth / 2
+    const halfHeight = button.offsetHeight / 2
+    const x = clamp(point.x + dx, halfWidth + 12, width - halfWidth - 12)
+    const y = clamp(point.y + dy, halfHeight + 78, height - halfHeight - 80)
+    button.style.left = `${x}px`
+    button.style.top = `${y}px`
+    if (key === 'ideas') {
+      stage.style.setProperty('--ideas-label-x', `${x}px`)
+      stage.style.setProperty('--ideas-label-y', `${y}px`)
+    }
+  }
+}
+
+function positionIdeaSpotlight(iso: IsoMap | null, stage: HTMLElement | null) {
+  if (!iso || !stage || !stage.dataset.ideaSpotlight) return
+  const kind = stage.dataset.ideaSpotlight === 'cinema' ? 'cinema' : 'meeting'
+  const place = iso.ideaSpotlightPoint(kind) ?? (kind === 'cinema'
+    ? { x: cinemaPoint.x, north: -cinemaPoint.z } : meetingPoint)
+  const screen = iso.projectGroundPoint(place.x, place.north)
+  stage.style.setProperty('--idea-spot-x', `${screen.x}px`)
+  stage.style.setProperty('--idea-spot-y', `${screen.y}px`)
+}
+
 /** coming back from the Impressum or the Datenschutz page (./#info): straight to the map with the info open again */
 const RETURNING_TO_INFO = typeof location !== 'undefined' && location.hash === '#info'
 if (RETURNING_TO_INFO) history.replaceState(null, '', location.pathname + location.search)
 
 function App() {
   const mapElementRef = useRef<HTMLDivElement>(null)
+  const mapStageRef = useRef<HTMLElement>(null)
+  const themeChoicesRef = useRef<HTMLDivElement>(null)
   const isoRef = useRef<IsoMap | null>(null)
   const isoHandlersRef = useRef<{ click(feature: IsoFeature): void; zone(name: string): void; background(): void }>({ click: () => {}, zone: () => {}, background: () => {} })
   const parkFocusedRef = useRef(false)
@@ -55,10 +104,12 @@ function App() {
   const introVeilStyle = useMemo(() => ({ '--veil': 1, '--blur': '20px', '--tint': INTRO_THEME === 'green' ? 0.93 : INTRO_THEME === 'cloudy' ? 0.45 : INTRO_THEME === 'classic' ? 0.6 : 0.97 }) as React.CSSProperties, [])
   const [mapWarm, setMapWarm] = useState(false)
   const [uiVisible, setUiVisible] = useState(false)
-  /** right after the start screen: a short note on the switch at the bottom, before the area names come in */
+  /** After the start screen, explain how the ideas relate to the other measures. */
   const [startHint, setStartHint] = useState<'off' | 'on' | 'done'>('off')
+  const startHintOkRef = useRef<HTMLButtonElement>(null)
   const [visible, setVisible] = useState<Set<CategoryId>>(() => new Set(initialVisibleCategoryIds))
   const [legendOpen, setLegendOpen] = useState(false)
+  const [legendRendered, setLegendRendered] = useState(false)
   /** the info about the project, from the button at the top right of the start view */
   const [aboutOpen, setAboutOpen] = useState(RETURNING_TO_INFO)
   const [selected, setSelected] = useState<FeatureSummary | null>(null)
@@ -69,6 +120,7 @@ function App() {
   const [holdHintDone, setHoldHintDone] = useState(false)
   const [hintLeaving, setHintLeaving] = useState(false)
   const [tourStep, setTourStep] = useState<number | null>(null)
+  const [ideaStep, setIdeaStep] = useState<number | null>(null)
   const [tourInsets, setTourInsets] = useState<TourInsets | null>(null)
   const [cardLeft, setCardLeft] = useState<number | null>(null)
   const [treeStep, setTreeStep] = useState<number | null>(null)
@@ -86,13 +138,13 @@ function App() {
   const [isZoneFocused, setIsZoneFocused] = useState(false)
   const [isAreaView, setIsAreaView] = useState(false)
   const [errors, setErrors] = useState<Set<string>>(new Set())
-  const [loaded, setLoaded] = useState<Set<CategoryId>>(new Set())
   const [audioEnabled, setAudioEnabled] = useState(false)
   const [audioMode, setAudioMode] = useState<AudioMode>('overview')
   const [introOpen, setIntroOpen] = useState(!RETURNING_TO_INFO)
   const [introLeaving, setIntroLeaving] = useState(false)
   const visibleRef = useRef(visible)
   visibleRef.current = visible
+  useEffect(() => { if (legendOpen) setLegendRendered(true) }, [legendOpen])
 
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
@@ -105,7 +157,7 @@ function App() {
     const AudioContextConstructor = window.AudioContext || (window as typeof window & { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     const context = new AudioContextConstructor()
     const master = context.createGain()
-    master.gain.value = 0.42
+    master.gain.value = RETURNING_TO_INFO ? 0.42 : 0
     master.connect(context.destination)
     const runtime: AudioRuntime = { context, master, ambient: null, mode: null }
     audioRuntimeRef.current = runtime
@@ -156,6 +208,18 @@ function App() {
     void startAmbient(parkFocusedRef.current ? 'park' : 'overview').then(playModalClickSound)
   }, [audioEnabled, startAmbient])
 
+  const playMenuClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const control = target.closest('button, input[type="checkbox"], input[type="radio"]')
+    if (!control || control.matches('.intro-button, .iso-pin, .iso-area, .iso-cluster')) return
+    if (!audioEnabled && !control.matches('.audio-trigger')) return
+    const runtime = audioRuntimeRef.current ?? (control.matches('.audio-trigger') ? ensureAudioRuntime() : null)
+    if (!runtime) return
+    if (runtime.context.state === 'running') playMenuClickSound(runtime)
+    else void runtime.context.resume().then(() => playMenuClickSound(runtime)).catch(() => {})
+  }, [audioEnabled, ensureAudioRuntime])
+
   const openDetail = useCallback((summary: FeatureSummary) => {
     if (detailCloseTimerRef.current !== null) {
       window.clearTimeout(detailCloseTimerRef.current)
@@ -178,11 +242,40 @@ function App() {
     }, 260)
   }, [])
 
-  const unlockAudioRef = useRef(() => {})
-  unlockAudioRef.current = () => {
-    try { void ensureAudioRuntime().context.resume() } catch { /* no audio on this device */ }
+  // Prepare the city ambience silently so it can fade in with the first camera flight.
+  useEffect(() => {
+    if (!introOpen) return
+    try {
+      const runtime = ensureAudioRuntime()
+      if (!runtime.ambient) {
+        runtime.ambient = createOverviewAmbient(runtime)
+        runtime.mode = 'overview'
+      }
+      void runtime.context.resume().then(() => {
+        if (runtime.context.state === 'running') setAudioEnabled(true)
+      }).catch(() => {})
+    } catch { /* audio is unavailable on this device */ }
+  }, [introOpen, ensureAudioRuntime])
+
+  const startIntroSoundRef = useRef(() => {})
+  startIntroSoundRef.current = () => {
+    try {
+      const runtime = ensureAudioRuntime()
+      if (!runtime.ambient) {
+        runtime.ambient = createOverviewAmbient(runtime)
+        runtime.mode = 'overview'
+      }
+      void runtime.context.resume().catch(() => setAudioEnabled(false))
+      const { gain } = runtime.master
+      const now = runtime.context.currentTime
+      gain.cancelScheduledValues(now)
+      gain.setValueAtTime(0, now)
+      gain.linearRampToValueAtTime(0.42, now + 5.1)
+      setAudioMode('overview')
+      setAudioEnabled(true)
+    } catch { /* audio is unavailable on this device */ }
   }
-  // the sound starts by itself as soon as the map is there (after "Supergrätzl entdecken")
+  // When returning directly to the map from a legal page, start the ambience there.
   const audioAutoStarted = useRef(false)
   useEffect(() => {
     if (!uiVisible || introOpen || audioAutoStarted.current) return
@@ -198,17 +291,17 @@ function App() {
   useEffect(() => {
     if (!uiVisible || introOpen) return
     if (appMode === 'ideas') {
-      setAudioScene(isAreaView || isZoneFocused ? 'park' : 'overview')
+      setAudioScene(ideaStep === 0 ? 'traffic-busy' : isAreaView || isZoneFocused ? 'park' : 'overview')
     } else if (appMode === 'traffic') {
       const step = tourStep !== null ? tourSteps[tourStep] : null
-      setAudioScene(traffic === 'bestand' ? 'traffic-busy' : step?.pedestrians ? 'traffic-quiet' : 'traffic-calm')
+      setAudioScene(step?.parkExtension ? 'traffic-quiet' : traffic === 'bestand' ? 'traffic-busy' : step?.pedestrians ? 'traffic-quiet' : 'traffic-calm')
     } else if (appMode === 'trees') {
       setAudioScene(treesView === 'neu' ? 'park' : 'overview')
     } else {
       const today = garageStep !== null ? garageSteps[garageStep].stage === 'start' : garageView === 'bestand'
       setAudioScene(today ? 'overview' : 'traffic-calm')
     }
-  }, [appMode, traffic, tourStep, treesView, garageStep, garageView, isAreaView, isZoneFocused, uiVisible, introOpen, setAudioScene])
+  }, [appMode, ideaStep, traffic, tourStep, treesView, garageStep, garageView, isAreaView, isZoneFocused, uiVisible, introOpen, setAudioScene])
 
   const toggleAudio = useCallback(() => {
     if (audioEnabled) {
@@ -231,19 +324,17 @@ function App() {
   }, [])
   holdPlansRef.current = holdPlans
 
-  // the layover stays for a few seconds once you are in an area, then gets out of the way
+  // The hint fades after a few seconds or when the map is touched.
   useEffect(() => {
     if (!isAreaView || appMode !== 'ideas' || holdHintDone) return
     const timer = window.setTimeout(() => setHintLeaving(true), 7000)
     return () => window.clearTimeout(timer)
   }, [isAreaView, appMode, holdHintDone])
-  // it fades out softly before it goes
   useEffect(() => {
     if (!hintLeaving) return
     const timer = window.setTimeout(() => { setHoldHintDone(true); setHintLeaving(false) }, 300)
     return () => window.clearTimeout(timer)
   }, [hintLeaving])
-  // ... and goes as soon as you touch or click anywhere
   useEffect(() => {
     if (!isAreaView || appMode !== 'ideas' || holdHintDone) return
     const dismiss = () => setHintLeaving(true)
@@ -253,9 +344,9 @@ function App() {
 
   // Grätzl-Ideen: the pedestrian zones of the new concept, once you are inside an area (not at the start view)
   useEffect(() => {
-    // while the scans show (hold), the zones step aside so the plans are readable
-    isoRef.current?.setBasePedestrianZones(appMode === 'ideas' && isAreaView && (ideasView === 'plans') === holding)
-  }, [appMode, isAreaView, holding, ideasView])
+    // The measures step has its own animated green zones; the idea examples return to the quiet base map.
+    isoRef.current?.setBasePedestrianZones(appMode === 'ideas' && isAreaView && (ideaStep === null ? (ideasView === 'plans') === holding : ideaStep >= 2))
+  }, [appMode, isAreaView, holding, ideasView, ideaStep])
 
   // the plans show while held, or as long as the switch says so; leaving the area goes back to the icons
   const inArea = isAreaView || isZoneFocused
@@ -264,35 +355,53 @@ function App() {
     const iso = isoRef.current
     if (!iso || appMode !== 'ideas') return
     // holding shows the other view for a moment: the plans over the icons, or the icons over the plans
-    const plans = (ideasView === 'plans') !== holding
+    const plans = ideaStep === null && (ideasView === 'plans') !== holding
     iso.setPlansVisible(plans)
-    iso.setPinsHidden(plans)
-  }, [appMode, holding, ideasView])
+    iso.setPinsHidden(ideaStep !== null || plans)
+  }, [appMode, holding, ideasView, ideaStep])
 
-  // the note shows for a few seconds once the map and its controls are there, then the area names appear
   useEffect(() => {
-    if (!uiVisible || introOpen || startHint !== 'off') return
-    // once the switch at the bottom has faded in
-    const timer = window.setTimeout(() => setStartHint('on'), 900)
-    return () => window.clearTimeout(timer)
-  }, [uiVisible, introOpen, startHint])
-  useEffect(() => {
-    if (startHint !== 'on') return
-    // about 3 seconds, or gone as soon as you touch or click anywhere
-    const timer = window.setTimeout(() => setStartHint('done'), 2900)
-    const dismiss = () => setStartHint('done')
-    window.addEventListener('pointerdown', dismiss, true)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', dismiss, true)
+    const iso = isoRef.current
+    if (!iso || appMode !== 'ideas') return
+    if (ideaStep === null) {
+      iso.setTrafficMode(null)
+      iso.setTreesView(false)
+      iso.setGarageStage(null)
+      iso.setFreeView(false)
+      return
     }
+    iso.setFreeView(true)
+    if (ideaStep === 0) {
+      iso.setGarageStage(null)
+      iso.setTreesView(false)
+      iso.setPedestrianZones(false)
+      iso.setTrafficMode('bestand', true)
+    } else if (ideaStep === 1) {
+      iso.setPedestrianZones(true)
+      iso.setTrafficMode('neu', true)
+      iso.setTreesView(true)
+      iso.setGarageStage('all')
+    } else {
+      iso.setTrafficMode(null)
+      iso.setTreesView(false)
+      iso.setGarageStage(null)
+    }
+  }, [appMode, ideaStep])
+
+  // Keep the map locked until the introduction has been acknowledged.
+  useEffect(() => {
+    if (!uiVisible || introOpen || aboutOpen || startHint !== 'off') return
+    setStartHint('on')
+  }, [uiVisible, introOpen, aboutOpen, startHint])
+  useEffect(() => {
+    if (startHint === 'on') startHintOkRef.current?.focus()
   }, [startHint])
-  useEffect(() => { if (appMode !== 'ideas' && startHint === 'on') setStartHint('done') }, [appMode, startHint])
 
   /** Guided tour: Bestand first, then Neu; the concept follows the step */
   const goTour = useCallback((step: number) => {
-    const { concept, pedestrians } = tourSteps[step]
+    const { concept, pedestrians, parkExtension } = tourSteps[step]
     const iso = isoRef.current
+    iso?.setParkExtensionHighlighted(Boolean(parkExtension), true)
     if (concept !== traffic) {
       iso?.setPedestrianZones(pedestrians)
       iso?.setTrafficMode(concept, true)
@@ -301,9 +410,16 @@ function App() {
     setTourStep(step)
   }, [traffic])
   const closeTour = useCallback(() => {
+    isoRef.current?.setParkExtensionHighlighted(false)
     isoRef.current?.setPedestrianZones(true, true)
     setTourStep(null)
-    writeTourDone()
+  }, [])
+  const skipTour = useCallback(() => {
+    isoRef.current?.setParkExtensionHighlighted(false)
+    isoRef.current?.setTrafficMode('neu')
+    isoRef.current?.setPedestrianZones(true)
+    setTraffic('neu')
+    setTourStep(null)
   }, [])
 
   /** Tree tour: Aktuell, then Neu, then the cooler street; the view follows the step */
@@ -312,6 +428,7 @@ function App() {
     setTreeStep(step)
   }, [])
   const closeTreeTour = useCallback(() => setTreeStep(null), [])
+  const skipTreeTour = useCallback(() => { setTreesView('neu'); setTreeStep(null) }, [])
   const chooseTreesView = useCallback((view: TreesView) => {
     if (treeStep !== null) { goTreeStep(firstTreeStepOf(view)); return }
     setTreesView(view)
@@ -331,6 +448,7 @@ function App() {
     setGarageStep(step)
   }, [garageStep])
   const closeGarageTour = useCallback(() => { setGarageView('neu'); setGarageStep(null) }, [])
+  const skipGarageTour = closeGarageTour
   /** Bestand: the cars parked on the streets; Neu: all measures at once (the cars glide over) */
   const chooseGarageView = useCallback((view: GarageView) => {
     setGarageStep(null)
@@ -353,7 +471,25 @@ function App() {
     setTraffic(mode)
   }, [goTour, tourStep, traffic])
 
+  const finishIdeaTour = useCallback(() => {
+    setIdeaStep(null)
+    const iso = isoRef.current
+    iso?.setTrafficMode(null)
+    iso?.setTreesView(false)
+    iso?.setGarageStage(null)
+    iso?.setFreeView(false)
+    iso?.setPinsHidden(false)
+  }, [])
+
+  const startIdeaTour = useCallback(() => {
+    setIdeaStep(0)
+    setCardLeft(null)
+    setIdeasView('icons')
+    isoRef.current?.openIdeas()
+  }, [])
+
   const returnToOverview = useCallback(() => {
+    finishIdeaTour()
     parkFocusedRef.current = false
     zoneFocusedRef.current = false
     setIsZoneFocused(false)
@@ -361,16 +497,41 @@ function App() {
     setAudioScene('overview')
     const iso = isoRef.current
     if (iso) void iso.flyTo(iso.startView(), 1050)
-  }, [closeDetail, setAudioScene])
+  }, [closeDetail, finishIdeaTour, setAudioScene])
+
+  const restartGuidedTour = useCallback((mode: Exclude<AppMode, 'ideas'>) => {
+    const iso = isoRef.current
+    if (mode === 'traffic') {
+      iso?.setParkExtensionHighlighted(false)
+      iso?.setTrafficMode('bestand', true)
+      iso?.setPedestrianZones(false, true)
+      setTraffic('bestand')
+      setTourStep(0)
+    } else if (mode === 'trees') {
+      setTreesView('aktuell')
+      setTreeStep(0)
+    } else {
+      iso?.setGarageStage('start', false)
+      setGarageView('bestand')
+      setGarageStep(0)
+    }
+  }, [])
 
   /** Grätzl ideas (icons / scans), the traffic concept, the new trees or the garages; all but the ideas start from above */
-  const chooseAppMode = useCallback((next: AppMode) => {
+  const chooseAppMode = useCallback((next: AppMode, startIdeas = true) => {
     const iso = isoRef.current
-    if (!iso || next === appMode) return
+    if (!iso) return
+    if (next === appMode) {
+      if (next === 'ideas') startIdeaTour()
+      else restartGuidedTour(next)
+      return
+    }
     // leave the current mode
+    setIdeaStep(null)
     setTourStep(null)
     setTreeStep(null)
     setGarageStep(null)
+    iso.setParkExtensionHighlighted(false)
     iso.setTrafficMode(null)
     iso.setTreesView(false)
     iso.setCoolZone(false)
@@ -381,7 +542,8 @@ function App() {
       iso.setFreeView(false)
       iso.setPlansVisible(false)
       iso.setPinsHidden(false)
-      returnToOverview()
+      if (startIdeas) startIdeaTour()
+      else returnToOverview()
       return
     }
     closeDetail()
@@ -389,28 +551,26 @@ function App() {
     iso.setPlansVisible(false)
     iso.setPinsHidden(true)
     iso.setFreeView(true)
-    // the first time each topic opens with its tour (from how it is now to the new concept); after that straight with the new concept
-    if (next === 'traffic') {
-      const seen = readTourDone()
-      iso.setPedestrianZones(true)
-      iso.setTrafficMode(seen ? 'neu' : 'bestand')
-      setTraffic(seen ? 'neu' : 'bestand')
-      setTourStep(seen ? null : 0)
-      writeTourDone()
-    } else if (next === 'trees') {
-      const seen = readTourDone('trees')
-      setTreesView(seen ? 'neu' : 'aktuell')
-      setTreeStep(seen ? null : 0)
-      writeTourDone('trees')
-    } else {
-      // garages: the first time the problem today (parked-up streets), then on to the measures
-      const seen = readTourDone('garages')
-      if (!seen) iso.setGarageStage('start')
-      setGarageView(seen ? 'neu' : 'bestand')
-      setGarageStep(seen ? null : 0)
-      writeTourDone('garages')
-    }
-  }, [appMode, closeDetail, returnToOverview])
+    restartGuidedTour(next)
+  }, [appMode, closeDetail, restartGuidedTour, returnToOverview, startIdeaTour])
+
+  const completeChapter = useCallback((mode: Exclude<AppMode, 'ideas'>) => {
+    if (mode === 'traffic') closeTour()
+    else if (mode === 'garages') closeGarageTour()
+    else closeTreeTour()
+  }, [closeTour, closeGarageTour, closeTreeTour])
+
+  useEffect(() => {
+    const iso = isoRef.current
+    if (!iso || appMode !== 'ideas' || ideaStep === null || ideaStep === 0) return
+    const place = ideaStep === 2 ? iso.ideaSpotlightPoint('cinema') ?? { x: cinemaPoint.x, north: -cinemaPoint.z }
+      : ideaStep === 3 ? iso.ideaSpotlightPoint('meeting') ?? meetingPoint : null
+    const focus = place ? { x: place.x, y: place.north, width: 125, height: 125 } : PARK_FOCUS
+    const beside = tourInsets?.sideWidth ? { width: tourInsets.sideWidth, gap: 28 } : undefined
+    const view = iso.trafficView(focus, { left: 8, right: 8, bottom: tourInsets?.bottom }, beside)
+    setCardLeft(view.cardLeft ?? null)
+    void iso.flyTo(view, 1000)
+  }, [appMode, ideaStep, tourInsets])
 
   // the camera follows the tour: whole Grätzl or the park area, kept clear of the card
   useEffect(() => {
@@ -420,7 +580,8 @@ function App() {
     const garageStage = appMode === 'garages' && garageStep !== null ? garageSteps[garageStep].stage : null
     const closeUp = garageStage === 'station' || garageStage === 'garage'
     const cardOpen = appMode === 'traffic' ? tourStep !== null : appMode === 'trees' ? treeStep !== null : garageStep !== null
-    const focus = appMode === 'traffic' && tourStep !== null && tourSteps[tourStep].focus === 'park' ? PARK_FOCUS
+    const focus = appMode === 'traffic' && tourStep !== null && tourSteps[tourStep].focus === 'parkExtension' ? PARK_EXTENSION_FOCUS
+      : appMode === 'traffic' && tourStep !== null && tourSteps[tourStep].focus === 'park' ? PARK_FOCUS
       : appMode === 'trees' && treeStep !== null && treeSteps[treeStep].cool ? iso.coolFocus()
         // trees: Aktuell close on the park, Neu a bit wider (the new trees, not the whole Grätzl)
         : appMode === 'trees' && treeStep === 0 ? TREES_PARK_FOCUS
@@ -483,11 +644,14 @@ function App() {
       onHoldPlans: (active) => holdPlansRef.current(active),
       onAreaViewChange: (inArea) => {
         setIsAreaView(inArea)
-        if (!inArea) {
-        }
+        if (!inArea) setLegendOpen(false)
       },
       // the drifting clouds fade away as soon as you zoom in
-      onZoom: (zoom) => skyRef.current?.style.setProperty('--sky-zoom', String(Math.max(0, Math.min(1, (17.3 - zoom) / 1.1)))),
+      onZoom: (zoom) => {
+        skyRef.current?.style.setProperty('--sky-zoom', String(Math.max(0, Math.min(1, (17.3 - zoom) / 1.1))))
+        positionThemeChoices(isoRef.current, themeChoicesRef.current, mapStageRef.current)
+        positionIdeaSpotlight(isoRef.current, mapStageRef.current)
+      },
     })
     // start screen: Lichtental is not highlighted yet, it looks like the rest of the city
     if (INTRO_THEME === 'poster' && introOpen) iso.setGraetzlHighlighted(false)
@@ -516,7 +680,6 @@ function App() {
         }
       }))
       if (cancelled) return
-      setLoaded(new Set(categories.map((category) => category.id)))
       setMapWarm(true)
     })()
     return () => {
@@ -563,8 +726,7 @@ function App() {
 
   const enterMap = useCallback((categoryIds: CategoryId[] | null) => {
     if (categoryIds) setVisible(new Set(categoryIds))
-    // the click may start sound: unlock it now, it plays once the map is there
-    unlockAudioRef.current()
+    startIntroSoundRef.current()
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const iso = isoRef.current
       if (iso) {
@@ -682,12 +844,16 @@ function App() {
     })
   }
 
-  const setAll = (on: boolean) => setVisible(new Set(on ? categories.map((category) => category.id) : []))
   const detail = selected ? getDemoDetail(selected) : null
   const selectedCategory = selected ? categoryById.get(selected.categoryId) : null
+  const ideaSpotlight = appMode === 'ideas' && ideaStep === 2 ? 'cinema'
+    : appMode === 'ideas' && ideaStep === 3 ? 'meeting' : null
+  const showOverviewBack = appMode === 'ideas' ? inArea
+    : appMode === 'traffic' ? tourStep === null
+      : appMode === 'trees' ? treeStep === null : garageStep === null
 
   return (
-    <main className={`app-shell look-${MAP_LOOK} engine-iso ${uiVisible ? '' : 'ui-pending'}`}>
+    <main className={`app-shell look-${MAP_LOOK} engine-iso ${uiVisible ? '' : 'ui-pending'}`} onClickCapture={playMenuClick}>
       <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
         <filter id="sketch-line" x="-10%" y="-10%" width="120%" height="120%">
           <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="noise" />
@@ -698,13 +864,22 @@ function App() {
           <feDisplacementMap in="SourceGraphic" in2="noise" scale="2" xChannelSelector="R" yChannelSelector="G" />
         </filter>
       </svg>
-      <section className={`map-stage ${isAreaView || isZoneFocused ? 'is-area-view' : ''} ${startHint !== 'done' ? 'is-start-hint' : ''}`} id="map" aria-label="Interaktive 3D-Karte von Liechtenthal">
-        <div ref={mapElementRef} className="map-canvas" inert={introOpen} />
+      <section ref={mapStageRef} className={`map-stage ${isAreaView || isZoneFocused ? 'is-area-view' : ''} ${startHint !== 'done' ? 'is-start-hint' : ''}`} id="map" aria-label="Interaktive 3D-Karte von Liechtenthal" data-idea-spotlight={ideaSpotlight ?? undefined}>
+        <div ref={mapElementRef} className="map-canvas" inert={introOpen || startHint !== 'done'} />
 
         {!introOpen && (
           <div className="map-title" aria-hidden="true">
             <span className="map-title-script" data-text="Supergrätzl">Supergrätzl</span>
             <span className="map-title-block">Lichtental</span>
+          </div>
+        )}
+
+        {uiVisible && !introOpen && appMode === 'ideas' && !inArea && (
+          <div ref={themeChoicesRef} className="map-theme-choices" aria-label="Themen auf der Karte" inert={startHint !== 'done'}>
+            <button type="button" className="map-theme-choice is-traffic" onClick={() => chooseAppMode('traffic')}>Verkehr</button>
+            <button type="button" className="map-theme-choice is-garages" onClick={() => chooseAppMode('garages')}>Garagen</button>
+            <button type="button" className="map-theme-choice is-trees" onClick={() => chooseAppMode('trees')}>Bäume</button>
+            <button type="button" className="map-theme-choice is-ideas" onClick={startIdeaTour}>Grätzl-Ideen</button>
           </div>
         )}
 
@@ -714,24 +889,36 @@ function App() {
           <span className="cloud cloud-three" />
         </div>
 
-        <button className="overview-back" type="button" aria-label="Zurück zur Startansicht" onClick={() => { if (appMode === 'ideas') playAreaZoom('out'); if (appMode !== 'ideas' && isoRef.current) void isoRef.current.flyTo(isoRef.current.trafficView(), 1050); else returnToOverview() }} inert={introOpen || (!isAreaView && !isZoneFocused) || appMode !== 'ideas'} style={appMode !== 'ideas' ? { display: 'none' } : undefined}>
+        {ideaSpotlight && <>
+          <div className="idea-spotlight-shade" aria-hidden="true" />
+          <div className="idea-spotlight-marker" role="img" aria-label={ideaSpotlight === 'cinema' ? 'Kino an der Kirchenwand' : 'Treffpunkt am Park'}>
+            <img src={markerUrl(categories.find((category) => category.id === (ideaSpotlight === 'cinema' ? 'culture' : 'leisure'))!)} alt="" />
+          </div>
+        </>}
+
+        <button className={`overview-back ${showOverviewBack ? 'is-visible' : ''}`} type="button" aria-label="Zurück zur Startansicht" onClick={() => { if (appMode === 'ideas') { playAreaZoom('out'); returnToOverview() } else chooseAppMode('ideas', false) }} inert={introOpen || !showOverviewBack}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5 4 10l5 5" /><path d="M4 10h10a6 6 0 0 1 0 12" /></svg>
           <span>Zurück</span>
         </button>
 
         {startHint === 'on' && (
-          <div className="start-hint" role="status" onClick={() => setStartHint('done')}>
-            Unten findest du unsere Forderungen. Einfach draufklicken und entdecken!
-          </div>
+          <>
+            <div className="hint-scrim" aria-hidden="true" />
+            <div className="start-hint is-ideas-hint" role="dialog" aria-modal="true" aria-label="Hinweis zu den Grätzl-Ideen" onKeyDown={(event) => { if (event.key === 'Tab') event.preventDefault() }}>
+              <span>Die Grätzl-Ideen bauen auf den anderen Maßnahmen auf: Das Verkehrskonzept und die Garagen-Initiative schaffen Platz, neue Bäume machen ihn grüner. So können die Ideen der Nachbar:innen Wirklichkeit werden.</span>
+              <button ref={startHintOkRef} type="button" onClick={() => setStartHint('done')}>OK</button>
+            </div>
+          </>
         )}
 
         {!introOpen && appMode === 'ideas' && inArea && (
           <div className="map-top">
-            <SegmentedControl options={[{ value: 'icons', label: 'Icons' }, { value: 'plans', label: 'Pläne' }]} value={ideasView} onChange={setIdeasView} label="Icons oder gescannte Pläne" size="sm" />
+            {ideaStep === null && <SegmentedControl options={[{ value: 'icons', label: 'Icons' }, { value: 'plans', label: 'Pläne' }]} value={ideasView} onChange={setIdeasView} label="Icons oder gescannte Pläne" size="sm" />}
+            <button type="button" className={`tour-info ${ideaStep !== null ? 'is-on' : ''}`} aria-label="Grätzl-Ideen erklären" onClick={startIdeaTour}>?</button>
           </div>
         )}
 
-        {!introOpen && appMode === 'ideas' && isAreaView && !holdHintDone && (
+        {!introOpen && appMode === 'ideas' && ideaStep === null && isAreaView && !holdHintDone && (
           <div className={`hold-hint ${hintLeaving ? 'is-leaving' : ''}`} role="status">
             <span>Schalte oben zwischen Icons und Originalplänen um oder klicke auf die Karte und halte gedrückt, um die Ansicht zu wechseln</span>
           </div>
@@ -740,21 +927,30 @@ function App() {
         {!introOpen && (
           <MapDock
             mode={appMode}
+            selectedMode={appMode === 'ideas' && !inArea ? null : appMode}
             onMode={chooseAppMode}
+            onTourFinish={completeChapter}
+            ideaStep={ideaStep}
+            onIdeaStep={setIdeaStep}
+            onIdeaFinish={finishIdeaTour}
+            onIdeaSkip={finishIdeaTour}
             traffic={traffic}
             onTraffic={chooseTraffic}
             tourStep={tourStep}
             onTourStep={goTour}
             onTourClose={closeTour}
+            onTourSkip={skipTour}
             cardLeft={cardLeft}
             treeStep={treeStep}
             onTreeStep={goTreeStep}
             onTreeClose={closeTreeTour}
+            onTreeSkip={skipTreeTour}
             treesView={treesView}
             onTreesView={chooseTreesView}
             garageStep={garageStep}
             onGarageStep={goGarageStep}
             onGarageClose={closeGarageTour}
+            onGarageSkip={skipGarageTour}
             garageView={garageView}
             cardWaiting={cardWaiting}
             onGarageView={chooseGarageView}
@@ -768,6 +964,7 @@ function App() {
             <path d="M12.3 23c.3-4.4-.4-8.6.1-13.6" />
             <path d="M18.2 23.3c-.4-6.2.5-12.1-.2-18.4" />
             <path d="M24 22.8c-.2-3.4.4-6.4-.1-10.2" />
+            {!audioEnabled && <path className="audio-off-slash" d="M3.5 24.5 25 3.5" />}
           </svg>
         </button>
 
@@ -778,8 +975,6 @@ function App() {
             aria-label="Über das Supergrätzl Lichtental"
             aria-expanded={aboutOpen}
             onClick={() => setAboutOpen(true)}
-            inert={appMode !== 'ideas' || isAreaView || isZoneFocused}
-            style={appMode !== 'ideas' || isAreaView || isZoneFocused ? { opacity: 0, pointerEvents: 'none' } : undefined}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" /><path d="M12 11v5.5" /><circle cx="12" cy="7.6" r=".6" /></svg>
             <span>Info</span>
@@ -788,30 +983,31 @@ function App() {
 
         {aboutOpen && <AboutPanel onClose={() => setAboutOpen(false)} />}
 
+        {uiVisible && !introOpen && appMode === 'ideas' && (isAreaView || isZoneFocused) && (
+          <button ref={legendTriggerRef} className="legend-trigger" type="button" aria-label="Ideen filtern" aria-expanded={legendOpen} aria-controls="legend-panel" onClick={() => setLegendOpen((open) => !open)}>
+            <svg className="filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+            <span>Filter</span>
+          </button>
+        )}
+
         {!introOpen && appMode === 'ideas' && !isAreaView && !isZoneFocused && (
           <a className="made-by" href="https://studiovis.at" target="_blank" rel="noopener">Design &amp; Dev: studiovis</a>
         )}
 
-        {legendOpen && (
-          <aside ref={legendPanelRef} className="legend-panel" id="legend-panel" aria-label="Kartenfilter">
-            <div className="panel-heading">
-              <div><span className="kicker">Karteninhalt</span><h2>Was möchtest du sehen?</h2></div>
-              <button className="icon-button" type="button" onClick={() => setLegendOpen(false)} aria-label="Filter schließen"><svg className="sketch-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
-            </div>
-            <div className="legend-actions">
-              <button type="button" onClick={() => setAll(true)}>Alle zeigen</button><span aria-hidden="true">·</span><button type="button" onClick={() => setAll(false)}>Alle aus</button>
+        {(legendOpen || legendRendered) && (
+          <aside ref={legendPanelRef} className={`legend-panel ${legendOpen ? '' : 'is-closing'}`} id="legend-panel" aria-label="Kartenfilter" aria-hidden={!legendOpen} inert={!legendOpen} onAnimationEnd={(event) => { if (event.target === event.currentTarget && !legendOpen) setLegendRendered(false) }}>
+            <div className="legend-heading">
+              <h2>Legende</h2>
+              <button className="legend-close" type="button" onClick={() => setLegendOpen(false)} aria-label="Legende schließen"><svg className="legend-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" /></svg></button>
             </div>
             <div className="category-list">
               {categories.map((category) => {
-                const layerCount = mapLayers.filter((layer) => layer.categoryId === category.id).length
-                const errorCount = mapLayers.filter((layer) => layer.categoryId === category.id && errors.has(layer.id)).length
                 const isVisible = visible.has(category.id)
                 return (
                   <label className={`category-row ${isVisible ? 'is-active' : ''}`} key={category.id}>
-                    <input type="checkbox" checked={isVisible} onChange={() => toggleCategory(category.id)} />
-                    <span className="category-swatch" style={{ '--category-color': category.color } as React.CSSProperties} aria-hidden="true"><img src={glyphDataUrl(category.id)} alt="" /></span>
-                    <span className="category-copy"><strong>{category.label}</strong><small>{category.description}</small></span>
-                    <span className="category-meta">{errorCount ? `${errorCount} Fehler` : loaded.has(category.id) ? layerCount : isVisible ? 'lädt …' : layerCount}</span>
+                    <span className="category-swatch" aria-hidden="true"><img src={markerUrl(category)} alt="" /></span>
+                    <span className="category-copy">{category.label}</span>
+                    <input className="category-toggle" type="checkbox" checked={isVisible} onChange={() => toggleCategory(category.id)} aria-label={`${category.label} anzeigen`} />
                   </label>
                 )
               })}

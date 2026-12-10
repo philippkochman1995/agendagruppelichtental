@@ -8,14 +8,17 @@ export interface TourStep {
   concept: TrafficMode
   title: string
   text: string
-  /** whole Grätzl, or close up on the Lichtentaler Park and the lanes around it */
-  focus: 'all' | 'park'
+  /** whole Grätzl, the existing park extension, or the lanes around the park */
+  focus: 'all' | 'parkExtension' | 'park'
   /** show the pedestrian zones of the new concept in this step */
   pedestrians: boolean
+  /** highlight the existing interruption of Lichtentaler Gasse */
+  parkExtension?: boolean
 }
 
 /** The park and the lanes around it, from Reznicekgasse to Fechtergasse and Salzergasse to Althanstraße (metres east / north of the Grätzl centre) */
 export const PARK_FOCUS = { x: 8, y: -5, width: 260, height: 270 }
+export const PARK_EXTENSION_FOCUS = { x: -7, y: 13, width: 115, height: 105 }
 
 export const tourSteps: TourStep[] = [
   {
@@ -24,6 +27,14 @@ export const tourSteps: TourStep[] = [
     text: 'Heute nehmen Fahrbahnen und parkende Autos den Platz ein, den die Ideen der Nachbar:innen brauchen: Bäume, Sitzplätze, Spielflächen. Ohne neues Verkehrskonzept bleibt für mehr Lebensqualität zu wenig Raum.',
     focus: 'all',
     pedestrians: false,
+  },
+  {
+    concept: 'bestand',
+    title: 'Bereits umgesetzt: Parkerweiterung',
+    text: 'Die Parkerweiterung in der Lichtentaler Gasse geht auf unsere Initiative zurück. Sie hat hier erstmals eine Durchzugsroute im Grätzl unterbrochen – ein wichtiger Schritt in Richtung Supergrätzl. Das neue Verkehrskonzept führt diese Idee weiter.',
+    focus: 'parkExtension',
+    pedestrians: false,
+    parkExtension: true,
   },
   {
     concept: 'neu',
@@ -109,3 +120,27 @@ export const garageSteps: GarageStep[] = [
     text: 'Für Geschäfte und Dienstleister:innen im Lichtental gibt es ausgewiesene Ladezonen. Und natürlich werden bei Bedarf auch Behindertenparkplätze gezielt ausgebaut, damit die, die sie dringend brauchen, auch tatsächlich einen freien Platz finden. Diese Maßnahmen entfalten ihre größte Wirkung nicht einzeln, sondern zusammen.',
   },
 ]
+
+/** A short path from today's street space to two workshop ideas, then free exploration. */
+export const ideasSteps = [
+  {
+    title: 'Aktuell: wenig Platz für Begegnung',
+    text: 'Der öffentliche Raum ist heute stark von Verkehr und parkenden Autos geprägt. Zwischen Fahrbahnen und Stellplätzen bleibt wenig Platz, um sich aufzuhalten oder Ideen aus den Workshops umzusetzen.',
+    focus: 'today',
+  },
+  {
+    title: 'So werden Grätzl-Ideen möglich',
+    text: 'Verkehrsberuhigung, besser genutzte Garagen und neue Bäume verändern das Grätzl: Straßenraum wird frei, Wege werden angenehmer und es entsteht Platz für die Ideen der Nachbar:innen.',
+    focus: 'measures',
+  },
+  {
+    title: 'Kino an der Kirchenwand',
+    text: 'Die Wand der Schubertkirche könnte zur Leinwand für ein gemeinsames Freiluftkino werden. Mit weniger Durchzugsverkehr und mehr Platz wird diese Idee aus den Workshops vorstellbar.',
+    focus: 'cinema',
+  },
+  {
+    title: 'Ein Treffpunkt am Park',
+    text: 'Auch zusätzliche Sitzplätze am Park könnten Raum für Begegnung schaffen. Das ist nur ein Beispiel: Danach kannst du die übrigen Grätzl-Ideen selbst auf der Karte entdecken.',
+    focus: 'meeting',
+  },
+] as const

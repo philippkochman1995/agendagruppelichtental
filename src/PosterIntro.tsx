@@ -24,7 +24,7 @@ export function PosterStatement() {
 }
 
 export function PosterCopy() {
-  return <p id="intro-description" className="poster-copy">Im Herbst 2023 haben wir unsere Nachbar:innen eingeladen, gemeinsam mit uns dieses Supergrätzl zu planen. In je einem Workshop pro Gasse haben insgesamt 250 Personen mit ihren Ideen, Wünschen und Erfahrungen mitgemacht.</p>
+  return <p id="intro-description" className="poster-copy">Die Agendagruppe Lichtental hat eine Vision: ein grünes, verkehrsberuhigtes Supergrätzl mit mehr Platz für Begegnung. Entdecke auf der Karte, welche Voraussetzungen die Gruppe geschaffen hat und welche Ideen der Nachbar:innen dadurch möglich werden.</p>
 }
 
 export function PosterUnicorn() {
@@ -70,7 +70,7 @@ export function PosterButton({ onEnter, waiting, leaving }: PosterIntroProps) {
     return () => cancelAnimationFrame(frame)
   }, [waiting])
   return (
-    <button ref={button} className="intro-button poster-button" type="button" aria-label="Supergrätzl entdecken" onClick={onEnter} disabled={waiting || leaving} data-wait={waiting ? '' : undefined} autoFocus>
+    <button ref={button} className="intro-button poster-button" type="button" onClick={onEnter} disabled={waiting || leaving} data-wait={waiting ? '' : undefined} autoFocus>
       <span>Supergrätzl entdecken</span><span aria-hidden="true">→</span>
     </button>
   )

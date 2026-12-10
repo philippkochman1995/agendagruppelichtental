@@ -8,7 +8,7 @@ import { markerUrl, QUOTE_COLOR, quoteMarkerUrl, UNICORN_BLUE, unicornMarkerUrl 
 import { getDemoDetail, kindText } from '../demoDetails'
 import { streetPlans, type StreetPlan } from '../streetPlans'
 import { planTiles } from '../planTiles'
-import { trafficConcepts, type TrafficMode, type TrafficFlow } from '../traffic'
+import { PARK_EXTENSION_ROUTE, trafficConcepts, type TrafficMode, type TrafficFlow } from '../traffic'
 import { PLANNED_TREES } from './plannedTrees'
 import { GarageScene, type GarageInput, type GarageStage } from './garageScene'
 import type { CategoryId, GeoJsonFeatureCollection, MapCategory, MapLayer } from '../types'
@@ -137,20 +137,6 @@ function ringArea(ring: Ring) {
   let area = 0
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) area += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1])
   return Math.abs(area / 2)
-}
-
-function ringCentre(ring: Ring): [number, number] {
-  let twiceArea = 0
-  let x = 0
-  let y = 0
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const cross = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1]
-    twiceArea += cross
-    x += (ring[j][0] + ring[i][0]) * cross
-    y += (ring[j][1] + ring[i][1]) * cross
-  }
-  if (Math.abs(twiceArea) < 1e-6) return ring[0]
-  return [x / (3 * twiceArea), y / (3 * twiceArea)]
 }
 
 function distanceToRing(ring: Ring, x: number, y: number) {
@@ -682,7 +668,7 @@ function planTexture(image: HTMLImageElement, fadeStart: boolean, fadeEnd: boole
   return texture
 }
 
-type Pin = { element: HTMLButtonElement; position: THREE.Vector3; categoryId: CategoryId; category: MapCategory; layerId: string; x: number; y: number; on: boolean }
+type Pin = { element: HTMLButtonElement; position: THREE.Vector3; categoryId: CategoryId; category: MapCategory; layerId: string; searchText: string; x: number; y: number; on: boolean }
 type Pickable = { mesh: THREE.Mesh; feature: IsoFeature }
 
 export class IsoMap {
@@ -705,19 +691,18 @@ export class IsoMap {
   private readonly districtLabels: { element: HTMLSpanElement; position: THREE.Vector3 }[] = []
   private readonly controlsUi: HTMLDivElement
   private readonly pins: Pin[] = []
+  private readonly ideaSpotlightCache = new Map<'cinema' | 'meeting', { x: number; north: number } | null>()
   private readonly streetLabels: { element: HTMLSpanElement; name: string; a: THREE.Vector3; b: THREE.Vector3; mid: THREE.Vector3; width: number }[] = []
   private zoomTarget: { distance: number; anchor: THREE.Vector3 } | null = null
   private readonly clusterPool = new Map<string, HTMLButtonElement>()
   private clusterTier: 'near' | 'mid' | 'far' = 'far'
   private inAreaView = false
-  /** areas of the Grätzl: tooltip at the start view, highlight of their blocks and buildings on hover */
+  /** areas of the Grätzl: interactive zones at the start view */
   private readonly zones: {
     name: string
     centre: THREE.Vector3
     blocks: Ring[]
     bounds: THREE.Box3
-    buildings: number[]
-    ground: THREE.Mesh
     tip: HTMLButtonElement
     /** the same area in the side list (desktop) */
     item: HTMLButtonElement
@@ -772,6 +757,9 @@ export class IsoMap {
   private pedMeshes: THREE.Mesh[] = []
   private pedTexture: THREE.CanvasTexture | null = null
   private pedestrianWanted = true
+  private parkExtensionMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null
+  private parkExtensionReveal = { value: 2 }
+  private parkExtensionAnim: number | null = null
   private basePedMeshes: THREE.Mesh[] = []
   private basePedMaterial: THREE.MeshBasicMaterial | null = null
   private basePedWanted = { show: false, faint: false }
@@ -810,7 +798,7 @@ export class IsoMap {
     this.controls.screenSpacePanning = false
     this.controls.maxPolarAngle = THREE.MathUtils.degToRad(72)
     this.controls.rotateSpeed = 0.6
-    this.controls.minDistance = 90
+    this.controls.minDistance = 55
     // zoom is handled below (smooth, towards the cursor, like Mapbox)
     this.controls.enableZoom = false
     this.controls.maxDistance = 2200
@@ -1046,6 +1034,29 @@ export class IsoMap {
     this.buildPedestrianZones(0, animate)
   }
 
+  /** Show the existing park extension where Lichtentaler Gasse no longer carries through traffic. */
+  setParkExtensionHighlighted(show: boolean, animate = false) {
+    if (!show) {
+      if (this.parkExtensionMesh) {
+        this.scene.remove(this.parkExtensionMesh)
+        this.parkExtensionMesh.geometry.dispose()
+        this.parkExtensionMesh.material.dispose()
+        this.parkExtensionMesh = null
+      }
+      this.parkExtensionAnim = null
+      return
+    }
+    if (this.parkExtensionMesh) return
+    this.parkExtensionReveal.value = animate ? 0 : 2
+    this.parkExtensionAnim = animate ? performance.now() : null
+    const material = new THREE.MeshBasicMaterial({ color: '#78ba5c', transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide })
+    growsAlongRoute(material, this.parkExtensionReveal)
+    const mesh = new THREE.Mesh(flowRibbon(PARK_EXTENSION_ROUTE, 13, 0), material)
+    mesh.renderOrder = 41
+    this.scene.add(mesh)
+    this.parkExtensionMesh = mesh
+  }
+
   /**
    * The green strip of one pedestrian zone. Where it meets another zone it reaches into the crossing (so they close up);
    * where it ends at a street that stays open to traffic it stops at the corner of the houses, not in the middle of that street.
@@ -1160,6 +1171,14 @@ export class IsoMap {
         this.pedAnim = null
       }
     }
+    if (this.parkExtensionAnim !== null) {
+      const grow = Math.min(1, Math.max(0, (now - this.parkExtensionAnim) / 1100))
+      this.parkExtensionReveal.value = (1 - Math.pow(1 - grow, 3)) * 1.15
+      if (grow >= 1) {
+        this.parkExtensionReveal.value = 2
+        this.parkExtensionAnim = null
+      }
+    }
   }
 
   /**
@@ -1218,6 +1237,31 @@ export class IsoMap {
   }
 
   /** Traffic view on: the map is not locked to the start view and moves freely */
+  openIdeas() {
+    const middle = this.zones.find((zone) => zone.name === 'Lichtentaler Gasse & Badgasse') ?? this.zones[1] ?? this.zones[0]
+    middle?.tip.click()
+  }
+
+  /** Position a ground point on the visible map for the overview labels and tour highlights. */
+  projectGroundPoint(x: number, north: number) {
+    const point = new THREE.Vector3(x, 0, -north).project(this.camera)
+    return {
+      x: (point.x * 0.5 + 0.5) * this.container.clientWidth,
+      y: (-point.y * 0.5 + 0.5) * this.container.clientHeight,
+    }
+  }
+
+  ideaSpotlightPoint(kind: 'cinema' | 'meeting') {
+    if (this.ideaSpotlightCache.has(kind)) return this.ideaSpotlightCache.get(kind) ?? null
+    const pin = kind === 'cinema'
+      ? this.pins.find((candidate) => /kino|kirchenwand|freiluftkino|open.air.kino/i.test(candidate.searchText))
+      : this.pins.filter((candidate) => candidate.layerId === 'seat')
+        .sort((a, b) => (a.position.x - 8) ** 2 + (a.position.z - 5) ** 2 - (b.position.x - 8) ** 2 - (b.position.z - 5) ** 2)[0]
+    const point = pin ? { x: pin.position.x, north: -pin.position.z } : null
+    this.ideaSpotlightCache.set(kind, point)
+    return point
+  }
+
   setFreeView(on: boolean) {
     this.freeView = on
     // traffic and trees show their own picture: the coloured areas and lines of the ideas step aside
@@ -1312,8 +1356,8 @@ export class IsoMap {
     if (!on) return
     const crownGeometry = new THREE.IcosahedronGeometry(1, 1)
     const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.26, 1, 5)
-    // new trees: same shape as the existing ones, but warm yellow to orange so they stand out
-    const crownMaterials = ['#f6c13e', '#f2a73a', '#f8cf52', '#ef9a36'].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }))
+    // New planting is green, with several tones to keep individual crowns legible.
+    const crownMaterials = ['#52b85b', '#68c775', '#3ea957', '#7acd75'].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }))
     const trunkMaterial = new THREE.MeshLambertMaterial({ color: COLORS.trunk })
     const spots = this.treeSpots()
     spots.forEach((spot, index) => {
@@ -1514,7 +1558,7 @@ export class IsoMap {
       this.scene.add(group)
     }
     const makeMaterial = (opacity: number) => {
-      const material = new THREE.MeshBasicMaterial({ color: category.color, transparent: true, opacity: this.revealed ? opacity : 0, depthWrite: false })
+      const material = new THREE.MeshBasicMaterial({ color: category.color, transparent: true, opacity: this.revealed ? opacity : 0, depthWrite: false, side: THREE.DoubleSide })
       material.userData.baseOpacity = opacity
       material.userData.targetOpacity = this.revealed ? opacity : 0
       return material
@@ -1559,9 +1603,9 @@ export class IsoMap {
             shapeGeometry = new THREE.ShapeGeometry(toShape(local))
             shapeGeometry.rotateX(-Math.PI / 2)
           }
-          // the marked areas lie above the green pedestrian zones (renderOrder 39, 1 m up), so they stay visible
+          // Keep the ArcGIS areas legible over the opaque green pedestrian zones.
           shapeGeometry.translate(0, strip ? 0.1 : 1.1, 0)
-          const mesh = new THREE.Mesh(shapeGeometry, makeMaterial(layer.id === 'stay' ? 0.32 : 0.24))
+          const mesh = new THREE.Mesh(shapeGeometry, makeMaterial(layer.id === 'stay' ? 0.58 : 0.52))
           mesh.renderOrder = 41
           group.add(mesh)
           const outline = new THREE.Line(
@@ -1569,6 +1613,7 @@ export class IsoMap {
             new THREE.LineBasicMaterial({ color: category.color, transparent: true, opacity: 0 }),
           )
           ;(outline.material as THREE.LineBasicMaterial).userData = { baseOpacity: 0.9, targetOpacity: this.revealed ? 0.9 : 0 }
+          outline.renderOrder = 43
           group.add(outline)
           const bounds = new THREE.Box3().setFromObject(mesh)
           this.pickables.push({ mesh, feature: { layer, category, properties, bounds } })
@@ -1651,6 +1696,50 @@ export class IsoMap {
   }
 
   // --- pins --------------------------------------------------------------------------------------
+  private enableIconDrag(element: HTMLButtonElement) {
+    let pointerId: number | null = null
+    let startX = 0, startY = 0, previousX = 0, previousY = 0
+    let dragged = false
+    const move = (event: PointerEvent) => {
+      if (pointerId !== event.pointerId || this.flight || this.path) return
+      if (!dragged && Math.hypot(event.clientX - startX, event.clientY - startY) <= 5) return
+      dragged = true
+      event.preventDefault()
+      this.hideInfoTooltip()
+      const shift = this.groundPoint(previousX, previousY).sub(this.groundPoint(event.clientX, event.clientY))
+      this.controls.target.add(shift)
+      this.camera.position.add(shift)
+      const length = Math.hypot(this.controls.target.x, this.controls.target.z)
+      if (length > PAN_LIMIT) {
+        const correction = new THREE.Vector3(this.controls.target.x, 0, this.controls.target.z).multiplyScalar(PAN_LIMIT / length - 1)
+        this.controls.target.add(correction)
+        this.camera.position.add(correction)
+      }
+      previousX = event.clientX
+      previousY = event.clientY
+      this.pinsDirty = true
+    }
+    const endDrag = (event: PointerEvent) => {
+      if (pointerId !== event.pointerId) return
+      pointerId = null
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', endDrag, true)
+      window.removeEventListener('pointercancel', endDrag, true)
+    }
+    element.addEventListener('pointerdown', (event) => {
+      dragged = false
+      if (event.pointerType !== 'mouse' || event.button !== 0 || !this.controls.enabled || this.locked || this.flight || this.path) return
+      pointerId = event.pointerId
+      startX = previousX = event.clientX
+      startY = previousY = event.clientY
+      window.addEventListener('pointermove', move, true)
+      window.addEventListener('pointerup', endDrag, true)
+      window.addEventListener('pointercancel', endDrag, true)
+    })
+    element.addEventListener('dragstart', (event) => event.preventDefault())
+    return () => { const result = dragged; dragged = false; return result }
+  }
+
   private addPin(layer: MapLayer, category: MapCategory, properties: Record<string, unknown>, position: THREE.Vector3) {
     // the one special place without a text of its own is the blue unicorn of the Lichtental: a blue unicorn icon and its own line
     const unicorn = layer.id === 'unicorn' && !kindText(properties)
@@ -1658,10 +1747,11 @@ export class IsoMap {
     const element = document.createElement('button')
     element.type = 'button'
     element.className = 'iso-pin'
+    const wasDragged = this.enableIconDrag(element)
     // the quotes of the neighbours get a speech bubble in their own colour instead of the culture star
     const quote = layer.id === 'quote'
     element.style.setProperty('--c', unicorn ? UNICORN_BLUE : quote ? QUOTE_COLOR : category.color)
-    element.innerHTML = `<img class="iso-pin-icon" src="${unicorn ? unicornMarkerUrl() : quote ? quoteMarkerUrl() : markerUrl(category)}" alt="" />`
+    element.innerHTML = `<img class="iso-pin-icon" src="${unicorn ? unicornMarkerUrl() : quote ? quoteMarkerUrl() : markerUrl(category)}" alt="" draggable="false" />`
     const feature: IsoFeature = { layer, category, properties, bounds: new THREE.Box3(position.clone(), position.clone()).expandByScalar(15), zoneName: this.zoneAt(position)?.name }
     const detail = getDemoDetail({ layerId: layer.id, layerLabel: layer.label, categoryId: category.id, featureId: '', properties })
     element.setAttribute('aria-label', `${layer.label} (${category.label})${detail ? `: ${detail.title}` : ''}`)
@@ -1674,18 +1764,23 @@ export class IsoMap {
       this.activePin = element
       element.classList.add('is-active')
     }
-    element.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') showInfo() })
+    element.addEventListener('pointerenter', (event) => {
+      if (event.pointerType !== 'mouse') return
+      showInfo()
+    })
     element.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') this.hideInfoTooltip() })
     element.addEventListener('wheel', this.handlePinWheel, { passive: false })
     element.addEventListener('focus', showInfo)
     element.addEventListener('blur', () => this.hideInfoTooltip())
     element.addEventListener('click', (event) => {
       event.stopPropagation()
+      if (wasDragged()) { event.preventDefault(); return }
       showInfo()
     })
     this.tapActions.set(element, showInfo)
     this.pinLayer.appendChild(element)
-    this.pins.push({ element, position, categoryId: category.id, category, layerId: layer.id, x: 0, y: 0, on: false })
+    this.pins.push({ element, position, categoryId: category.id, category, layerId: layer.id, searchText: Object.values(properties).map(String).join(' '), x: 0, y: 0, on: false })
+    this.ideaSpotlightCache.clear()
   }
 
   private showInfoTooltip(feature: IsoFeature, clientX: number, clientY: number) {
@@ -1795,41 +1890,14 @@ export class IsoMap {
     return best
   }
 
-  /** Keep the hovered area's warm tint and desaturate the other buildings. */
+  /** Keep hover and click targeting without colouring the area. */
   private highlightZone(zone: (typeof this.zones)[number] | null) {
     if (zone === this.hoveredZone) return
-    const tint = new THREE.Color('#ffc24a')
-    const colour = new THREE.Color()
-    const activeBuildings = new Set(zone?.buildings ?? [])
     for (const target of this.zones) {
       const on = target === zone
-      ;(target.ground.material as THREE.MeshBasicMaterial).opacity = on ? 0.42 : 0
       target.tip.classList.toggle('is-hover', on)
       target.item.classList.toggle('is-hover', on)
     }
-    const touched = new Set<THREE.BufferAttribute>()
-    this.buildingIndex.forEach((building, index) => {
-      const active = activeBuildings.has(index)
-      for (const range of building.ranges) {
-        const original = this.originalColours.get(range.attribute)!
-        for (let i = range.start; i < range.start + range.count; i++) {
-          colour.fromArray(original, i * 3)
-          if (active) {
-            colour.lerp(tint, range.roof ? 0.55 : 0.4)
-          } else if (zone) {
-            const grey = colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722
-            colour.setRGB(
-              THREE.MathUtils.lerp(colour.r, grey, 0.55),
-              THREE.MathUtils.lerp(colour.g, grey, 0.55),
-              THREE.MathUtils.lerp(colour.b, grey, 0.55),
-            )
-          }
-          range.attribute.setXYZ(i, colour.r, colour.g, colour.b)
-        }
-        touched.add(range.attribute)
-      }
-    })
-    touched.forEach((attribute) => { attribute.needsUpdate = true })
     this.hoveredZone = zone
   }
 
@@ -1845,15 +1913,6 @@ export class IsoMap {
     }).filter((zone): zone is NonNullable<typeof zone> => zone !== null)
     // north to south, so the side list reads like the map
     for (const zone of [...zones].sort((a, b) => b.c[1] - a.c[1])) {
-      const geometries = zone.b.map((ring) => {
-        const geometry = new THREE.ShapeGeometry(toShape([ring]))
-        geometry.rotateX(-Math.PI / 2)
-        geometry.translate(0, 0.15, 0)
-        return geometry
-      })
-      const ground = new THREE.Mesh(mergeGeometries(geometries), new THREE.MeshBasicMaterial({ color: '#ffc24a', transparent: true, opacity: 0, depthWrite: false }))
-      ground.renderOrder = 10 // above the beige theme areas (renderOrder 2/3), so the highlighted area is on top
-      this.scene.add(ground)
       const points = zone.b.flat().map(([x, y]) => new THREE.Vector3(x, 0, -y))
       const tip = document.createElement('button')
       tip.type = 'button'
@@ -1865,12 +1924,6 @@ export class IsoMap {
         centre: new THREE.Vector3(zone.c[0], 0, -zone.c[1]),
         blocks: zone.b,
         bounds: new THREE.Box3().setFromPoints(points),
-        buildings: this.buildingIndex.flatMap((building, index) => {
-          if (!building.inner) return []
-          const [x, y] = ringCentre(building.ring)
-          return zone.b.some((block) => inside(block, x, y)) ? [index] : []
-        }),
-        ground,
         tip,
         item: document.createElement('button'),
       }
@@ -1912,7 +1965,8 @@ export class IsoMap {
     const element = document.createElement('button')
     element.type = 'button'
     element.className = 'iso-cluster'
-    element.innerHTML = '<img alt="" /><b></b>'
+    const wasDragged = this.enableIconDrag(element)
+    element.innerHTML = '<img alt="" draggable="false" /><b></b>'
     element.addEventListener('wheel', this.handlePinWheel, { passive: false })
     const zoomIn = () => {
       const view = this.currentView()
@@ -1921,6 +1975,7 @@ export class IsoMap {
     }
     element.addEventListener('click', (event) => {
       event.stopPropagation()
+      if (wasDragged()) { event.preventDefault(); return }
       zoomIn()
     })
     this.tapActions.set(element, zoomIn)
@@ -1956,7 +2011,7 @@ export class IsoMap {
     this.controls.enablePan = !overview
     this.controls.enableRotate = false
     // touch: one finger moves the map, two fingers pinch-zoom (the mouse wheel is handled smoothly by us)
-    this.controls.enableZoom = !overview
+    this.controls.enableZoom = true
     this.controlsUi.classList.toggle('is-locked', overview)
     if (this.inAreaView !== !overview) {
       this.inAreaView = !overview
@@ -2051,11 +2106,11 @@ export class IsoMap {
   }
 
   private zoomAt(clientX: number, clientY: number, factor: number) {
-    if (!this.controls.enabled || this.locked || this.flight || this.path) return
+    if (!this.controls.enabled || this.flight || this.path) return
     const current = this.zoomTarget?.distance ?? this.camera.position.distanceTo(this.controls.target)
     this.zoomTarget = {
       distance: THREE.MathUtils.clamp(current * factor, this.controls.minDistance, this.controls.maxDistance),
-      anchor: this.groundPoint(clientX, clientY),
+      anchor: this.locked ? this.controls.target.clone() : this.groundPoint(clientX, clientY),
     }
   }
 
@@ -2152,7 +2207,7 @@ export class IsoMap {
       const radius = label.width / 2
       const visible = mid.z < 1 && mid.x > -40 && mid.x < width + 40 && mid.y > -20 && mid.y < height + 20
         && segment > label.width * 0.9
-        // garages: no street name over the house Liechtensteinstraße 87–89 where the cars park
+        // garages: no street name over the house in Reznicekgasse where the cars park
         && !(this.garageScene && this.garageInput?.garage.some((ring) => ring.some(([x, y]) => Math.hypot(x - label.mid.x, y + label.mid.z) < 45)))
         && !placed.some((other) => Math.hypot(other.x - mid.x, other.y - mid.y) < other.r + radius || (other.name === label.name && Math.hypot(other.x - mid.x, other.y - mid.y) < 320))
       label.element.style.display = visible ? '' : 'none'
@@ -2477,8 +2532,9 @@ export class IsoMap {
       green: data.green.map((poly) => poly[0]).filter((ring) => inside(data.focus, ring[0][0], ring[0][1])),
       // the Franz-Josefs-Bahnhof / Althan Quartier complex is one building group in the Stadt Wien data
       station: data.buildings.filter((building) => building.g === 50929).map((building) => building.p[0]),
-      // the house Liechtensteinstraße 87–89 with the garage (outside the Grätzl, so it is not drawn in 3D)
-      garage: data.buildings.filter((building) => building.g === 4578).map((building) => building.p[0]),
+      // WIPARK lists its Reznicekgasse garage at number 9, in the large block towards Althanstraße.
+      garage: data.buildings.filter((building) => building.g === 83210).map((building) => building.p[0]),
+      garageRoofHeight: Math.max(0, ...data.buildings.filter((building) => building.g === 83210).map((building) => building.h * HEIGHT_SCALE)),
     }
     this.addStreetLabels(data.streets ?? [], data.focus)
     this.graetzlReady = true
@@ -2492,7 +2548,7 @@ export class IsoMap {
   private frame = (now: number) => {
     if (this.coolTexture) this.coolTexture.offset.x = -((now / 1000) * 0.2) % 1
     if (this.trafficFlowTexture) this.trafficFlowTexture.offset.x = -((now / 1000) * this.trafficSpeed) % 1
-    if (this.trafficLeaving || this.trafficAnim || this.pedAnim) this.stepTrafficTransition(now)
+    if (this.trafficLeaving || this.trafficAnim || this.pedAnim || this.parkExtensionAnim !== null) this.stepTrafficTransition(now)
     if (this.path) {
       const time = (now - this.path.start) / this.path.duration
       const { position, look } = this.path.sample(time)
@@ -2528,9 +2584,8 @@ export class IsoMap {
       const distance = this.camera.position.distanceTo(this.controls.target)
       const startDistance = this.distanceForZoom(startCamera.zoom)
       // the start view is fixed: if anything moved the camera away from it, glide back
-      if (this.revealed && this.locked && Math.abs(distance / startDistance - 1) > 0.08) {
-        this.zoomTarget = null
-        void this.flyTo(this.startView(), 500)
+      if (this.revealed && this.locked && distance < startDistance * 0.94) {
+        this.locked = false
       } else if (this.revealed && !this.locked && !this.freeView && distance > limit) {
         this.zoomTarget = null
         this.areaDistance = null
@@ -2585,6 +2640,7 @@ export class IsoMap {
     this.setTreesView(false)
     this.setCoolZone(false)
     this.setGarageStage(null)
+    this.setParkExtensionHighlighted(false)
     this.disposePlans()
     this.setTrafficMode(null)
     this.renderer.setAnimationLoop(null)

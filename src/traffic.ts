@@ -27,6 +27,9 @@ const N = {
   newaldW: [-153.6, 225], newaldAlt: [-56.5, 269.2],
 } satisfies Record<string, Pt>
 
+/** The section of Lichtentaler Gasse already interrupted by the park extension. */
+export const PARK_EXTENSION_ROUTE: Pt[] = [N.marktLicht, N.wiesLicht]
+
 export const trafficConcepts: Record<TrafficMode, { label: string; color: string; flows: TrafficFlow[]; pedestrian?: Pt[][] }> = {
   bestand: {
     label: 'Bestand',

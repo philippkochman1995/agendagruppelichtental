@@ -101,11 +101,11 @@ export function createParkAmbient(runtime: AudioRuntime): AmbientHandle {
 
   const leaves = createNoiseSource(context)
   const leafFilter = context.createBiquadFilter()
-  leafFilter.type = 'bandpass'
-  leafFilter.frequency.value = 1550
-  leafFilter.Q.value = 0.8
+  leafFilter.type = 'lowpass'
+  leafFilter.frequency.value = 850
+  leafFilter.Q.value = 0.45
   const leafGain = context.createGain()
-  leafGain.gain.value = 0.075
+  leafGain.gain.value = 0.025
   leaves.connect(leafFilter).connect(leafGain).connect(group)
 
   const softCity = createNoiseSource(context)
@@ -113,14 +113,14 @@ export function createParkAmbient(runtime: AudioRuntime): AmbientHandle {
   softCityFilter.type = 'lowpass'
   softCityFilter.frequency.value = 420
   const softCityGain = context.createGain()
-  softCityGain.gain.value = 0.045
+  softCityGain.gain.value = 0.02
   softCity.connect(softCityFilter).connect(softCityGain).connect(group)
 
   const playBird = () => {
     const start = context.currentTime
     const birdGain = context.createGain()
     birdGain.gain.setValueAtTime(0.0001, start)
-    birdGain.gain.exponentialRampToValueAtTime(0.07, start + 0.025)
+    birdGain.gain.exponentialRampToValueAtTime(0.09, start + 0.025)
     birdGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18)
     birdGain.connect(group)
 
@@ -139,7 +139,7 @@ export function createParkAmbient(runtime: AudioRuntime): AmbientHandle {
 
   leaves.start()
   softCity.start()
-  const birdInterval = window.setInterval(playBird, 1700)
+  const birdInterval = window.setInterval(playBird, 1150)
   window.setTimeout(playBird, 260)
 
   return {
@@ -219,6 +219,29 @@ export function playModalClickSound(runtime: AudioRuntime) {
       knock.disconnect(); knockFilter.disconnect(); knockGain.disconnect()
     } catch { /* already disconnected */ }
   }, 180)
+}
+
+function playUiTone(runtime: AudioRuntime, from: number, to: number, volume: number, duration: number, type: OscillatorType) {
+  const { context, master } = runtime
+  const start = context.currentTime + 0.002
+  const tone = context.createOscillator()
+  tone.type = type
+  tone.frequency.setValueAtTime(from, start)
+  tone.frequency.exponentialRampToValueAtTime(to, start + duration)
+  const gain = context.createGain()
+  gain.gain.setValueAtTime(0.0001, start)
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.004)
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+  tone.connect(gain).connect(master)
+  tone.onended = () => { tone.disconnect(); gain.disconnect() }
+  tone.start(start)
+  tone.stop(start + duration + 0.002)
+}
+
+/** A short, quiet mechanical click for buttons and menu controls. */
+export function playMenuClickSound(runtime: AudioRuntime) {
+  playUiTone(runtime, 760, 320, 0.09, 0.055, 'triangle')
+  playUiTone(runtime, 210, 125, 0.05, 0.08, 'sine')
 }
 
 /** A car passing by: filtered noise swelling up and away, with a falling engine tone */
