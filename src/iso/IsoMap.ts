@@ -738,8 +738,10 @@ export class IsoMap {
   private revealed = false
   /** start view: no free zooming / panning, only clicks on the areas */
   private locked = true
-  /** camera distance right after flying into an area; zooming out a little beyond it returns to the start */
+  /** Camera distance right after flying into an area. */
   private areaDistance: number | null = null
+  /** After opening an ideas area, zooming out keeps the map open until the visitor explicitly goes back. */
+  private stayInMapOnZoomOut = false
   private pinsDirty = true
   private disposed = false
   private planOverlayMeshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = []
@@ -1559,11 +1561,18 @@ export class IsoMap {
     })
   }
 
-  /** After a guided tour, keep the wider view open for exploration until the visitor zooms out again. */
+  /** After a guided tour, keep the wider view open for exploration. */
   flyToExploreView(view: IsoView, duration: number) {
     this.areaDistance = view.distance
+    this.stayInMapOnZoomOut = true
     this.locked = false
     return this.flyTo(view, duration)
+  }
+
+  flyToOverview(duration: number) {
+    this.stayInMapOnZoomOut = false
+    this.areaDistance = null
+    return this.flyTo(this.startView(), duration)
   }
 
   /** Start screen: the Grätzl looks like the rest of the city; it gets its houses and colours once you fly in */
@@ -1992,6 +2001,7 @@ export class IsoMap {
       tip.addEventListener('click', (event) => {
         event.stopPropagation()
         this.highlightZone(null)
+        this.stayInMapOnZoomOut = true
         this.callbacks.onZoneClick?.(zone.n)
         const size = entry.bounds.getSize(new THREE.Vector3())
         const centre = entry.bounds.getCenter(new THREE.Vector3())
@@ -2054,7 +2064,8 @@ export class IsoMap {
     const projected = new THREE.Vector3()
     // At the start view (and further out) only a handful of theme tooltips; the single places appear when you zoom in
     const startDistance = this.startView().distance
-    const overview = !this.freeView && this.camera.position.distanceTo(this.controls.target) > startDistance * 0.8
+    const overview = !this.freeView && (!this.stayInMapOnZoomOut || this.locked)
+      && this.camera.position.distanceTo(this.controls.target) > startDistance * 0.8
     this.pinLayer.classList.toggle('is-overview', overview)
     // At the start view, navigation begins through the visible theme buttons.
     this.locked = overview
@@ -2062,7 +2073,8 @@ export class IsoMap {
     this.controls.enableRotate = false
     // The start view stays fixed; pinch zoom becomes available once an area is open.
     this.controls.enableZoom = !overview
-    this.controls.maxDistance = overview ? startDistance : 2200
+    // Ideas can zoom out to the full Grätzl without switching back to the start menu.
+    this.controls.maxDistance = this.freeView ? 2200 : startDistance
     this.controlsUi.classList.toggle('is-locked', overview)
     if (this.inAreaView !== !overview) {
       this.inAreaView = !overview
@@ -2655,7 +2667,7 @@ export class IsoMap {
       // the start view is fixed: if anything moved the camera away from it, glide back
       if (this.revealed && this.locked && distance < startDistance * 0.94) {
         this.locked = false
-      } else if (this.revealed && !this.locked && !this.freeView && distance > limit) {
+      } else if (this.revealed && !this.locked && !this.freeView && !this.stayInMapOnZoomOut && distance > limit) {
         this.zoomTarget = null
         this.areaDistance = null
         this.locked = true

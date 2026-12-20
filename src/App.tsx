@@ -515,7 +515,7 @@ function App() {
     closeDetail()
     setAudioScene('overview')
     const iso = isoRef.current
-    if (iso) void iso.flyTo(iso.startView(), 1050)
+    if (iso) void iso.flyToOverview(1050)
   }, [closeDetail, closeIdeaTour, setAudioScene])
 
   const restartGuidedTour = useCallback((mode: Exclude<AppMode, 'ideas'>) => {
