@@ -12,7 +12,7 @@ export const startCamera = MAP_LOOK === 'iso'
     }
   : {
       center: [16.358175, 48.227104] as [number, number],
-      zoom: 15.78,
+      zoom: 16.05,
       pitch: 40,
       bearing: 0,
     }

@@ -6,6 +6,9 @@
 export type TrafficMode = 'bestand' | 'neu'
 type Pt = [number, number]
 
+/** Width of the green pedestrian-zone strips on the 3D map, in metres. */
+export const PEDESTRIAN_WIDTH = 9
+
 export interface TrafficFlow {
   /** Direction of travel: first point to last point. */
   path: Pt[]

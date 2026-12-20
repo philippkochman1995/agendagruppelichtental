@@ -58,6 +58,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
           ref={(element) => { refs.current[i] = element }}
           type="button"
           role="radio"
+          data-value={option.value}
           aria-checked={option.value === value}
           tabIndex={i === index ? 0 : -1}
           className="seg-option"
@@ -139,7 +140,7 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
   if (mode === 'ideas' && ideaStep !== null) {
     const step = ideasSteps[ideaStep]
     card = {
-      key: `i${ideaStep}`, title: step.title, text: step.text, tone: ideaStep === 0 ? 'is-bestand' : '',
+      key: `i${ideaStep}`, title: step.title, text: step.text, tone: step.focus === 'plans' ? 'is-plans-guide-card' : '',
       nextLabel: ideaStep + 1 >= ideasSteps.length ? 'Selbst entdecken' : 'Weiter',
       next: () => (ideaStep + 1 < ideasSteps.length ? onIdeaStep(ideaStep + 1) : finishTour('ideas')),
       previous: () => onIdeaStep(ideaStep - 1), skip: onIdeaSkip, canGoBack: ideaStep > 0,
@@ -204,7 +205,7 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
         </div>
       )}
       {card && (
-        <div className={`tour-card ${card.tone} ${cardWaiting ? 'is-waiting' : ''}`} ref={cardRef} style={window.innerWidth > 720 && cardLeft !== null ? { left: cardLeft, right: 'auto' } : undefined} role="dialog" aria-label="Erklärung" key={card.key}>
+        <div className={`tour-card ${mode === 'ideas' ? 'is-ideas' : ''} ${card.tone} ${cardWaiting ? 'is-waiting' : ''}`} ref={cardRef} style={card.tone !== 'is-plans-guide-card' && window.innerWidth > 720 && cardLeft !== null ? { left: cardLeft, right: 'auto' } : undefined} role="dialog" aria-label="Erklärung" key={card.key}>
           <div className="tour-text">
             <strong>{card.title}</strong>
             <p>{card.text}</p>

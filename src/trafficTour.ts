@@ -1,7 +1,7 @@
 import type { TrafficMode } from './traffic'
 
 /**
- * Guided tour through the traffic concept: Bestand first, then Neu.
+ * Guided tour through the traffic concept: current situation, traffic loops, park extension, pedestrian zones.
  * Texts follow the project documents (Forderungen Website, Supergrätzl-Infobroschüre der Stadt Wien).
  */
 export interface TourStep {
@@ -24,29 +24,29 @@ export const tourSteps: TourStep[] = [
   {
     concept: 'bestand',
     title: 'Aktuell',
-    text: 'Heute nehmen Fahrbahnen und parkende Autos den Platz ein, den die Ideen der Nachbar:innen brauchen: Bäume, Sitzplätze, Spielflächen. Ohne neues Verkehrskonzept bleibt für mehr Lebensqualität zu wenig Raum.',
+    text: 'Heute nehmen Fahrbahnen und parkende Autos viel Platz ein. Mit unserem Verkehrskonzept schaffen wir mehr Raum für mehr Lebensqualität.',
+    focus: 'all',
+    pedestrians: false,
+  },
+  {
+    concept: 'neu',
+    title: 'Neu: Verkehr in Schlaufen',
+    text: 'Einbahn-Schlaufen (blau) führen von den Hauptstraßen hinein und wieder hinaus: keine Abkürzungen, weniger Autos, Ziele im Grätzl bleiben erreichbar.',
     focus: 'all',
     pedestrians: false,
   },
   {
     concept: 'bestand',
     title: 'Bereits umgesetzt: Parkerweiterung',
-    text: 'Die Parkerweiterung in der Lichtentaler Gasse geht auf unsere Initiative zurück. Sie hat hier erstmals eine Durchzugsroute im Grätzl unterbrochen – ein wichtiger Schritt in Richtung Supergrätzl. Das neue Verkehrskonzept führt diese Idee weiter.',
+    text: 'Die Durchfahrt durch das Grätzl ist nicht vorgesehen. Durch unsere Initiative wurde ein Teil der Lichtentaler Gasse zur Parkerweiterung. Dadurch wurde eine Durchzugsstraße im Grätzl unterbrochen.',
     focus: 'parkExtension',
     pedestrians: false,
     parkExtension: true,
   },
   {
     concept: 'neu',
-    title: 'Neu: Verkehr in Schlaufen',
-    text: 'Einbahn-Schlaufen führen von den Hauptstraßen hinein und wieder hinaus: keine Abkürzungen, weniger Autos, Ziele im Grätzl bleiben erreichbar. Wohnstraßen in Blau.',
-    focus: 'all',
-    pedestrians: false,
-  },
-  {
-    concept: 'neu',
     title: 'Neu: Fußgängerzonen',
-    text: 'Rund um den Park werden die Gassen zu Fußgängerzonen (grün). Radfahren und die Zufahrt zu Stellplätzen bleiben erlaubt.',
+    text: 'Rund um den Park werden die Gassen zu Fußgängerzonen (grün). Radfahren und die Zufahrt zu Garagen bleiben erlaubt. Mehr zum Verkehrskonzept findest du unter Info.',
     focus: 'park',
     pedestrians: true,
   },
@@ -62,19 +62,19 @@ export const treeSteps: TreeStep[] = [
   {
     view: 'aktuell',
     title: 'Aktuell',
-    text: 'Studio LAUT hat kartiert, wo im Lichtental Bäume wirklich Platz haben, auch unter Garageneinfahrten und Einbauten hindurch. Das Ergebnis: 134 neue Stadtbäume sind möglich.',
+    text: 'Wien bricht jeden Sommer einen Hitzerekord. Begrünungsmaßnahmen sind deswegen eine Frage der sozialen Gerechtigkeit und eine notwendige Anpassung an den Klimawandel.',
     cool: false,
   },
   {
     view: 'neu',
     title: 'Neu: 100 neue Bäume',
-    text: 'Hier stehen alle 134 möglichen Standorte aus der Kartierung (gelb bis orange). Viele davon haben Nachbar:innen in den Workshops eingefordert. Wir fordern 100 neue Bäume fürs Lichtental.',
+    text: 'Studio LAUT haben erhoben, dass im Lichtental 134 neue Bäume Platz haben. Auch Garageneinfahrten und Einbauten wurden berücksichtigt.',
     cool: false,
   },
   {
     view: 'neu',
     title: 'Neu: Kühler im Sommer',
-    text: 'Wie wirkt das? Neue Bäume spenden Schatten und kühlen die Luft, hier in der Reznicekgasse (blau). Das hilft gegen Hitzeinseln und ist eine Frage der sozialen Gerechtigkeit.',
+    text: 'Neue Bäume spenden Schatten, kühlen die Luft und brechen Hitzeinseln auf. Wir fordern 100 neue Bäume fürs Lichtental!',
     cool: true,
   },
 ]
@@ -82,7 +82,7 @@ export const treeSteps: TreeStep[] = [
 export const firstTreeStepOf = (view: TreesView) => treeSteps.findIndex((step) => step.view === view)
 
 /**
- * Garagen-Initiative: four measures from the neighbourhood, each a station of its own (texts from the Forderungen).
+ * Garagen-Initiative: five slides from the current situation to the proposed parking measures.
  * The map shows parked cars on the streets that move into the garages step by step.
  */
 export type GarageMeasure = 'station' | 'garage' | 'sharing' | 'loading'
@@ -92,13 +92,13 @@ export const garageSteps: GarageStep[] = [
   {
     stage: 'start',
     label: 'Aktuell',
-    title: 'Aktuell: Parkplatznot',
-    text: 'Die Gassen sind zugeparkt, Stoßstange an Stoßstange auf beiden Seiten. Wer einen Parkplatz sucht, dreht oft mehrere Runden. Für Bäume, Sitzplätze oder Lieferungen bleibt kaum Platz.',
+    title: 'Aktuell: Alles vollgeparkt',
+    text: 'Die Gassen sind zugeparkt. Wer einen Parkplatz sucht, dreht oft mehrere Runden. Für Bäume und Bankerl bleibt kaum Platz.',
   },
   {
     stage: 'station',
     label: 'Bahnhof',
-    title: 'Neu: Garagenstellplätze unter dem Franz-Josefs-Bahnhof schaffen',
+    title: 'Neu: Garagenstellplätze unter dem Franz-Josefs-Bahnhof',
     text: 'Unter dem Franz-Josefs-Bahnhof stehen noch viele Flächen frei, die ohne große Umbauten ideal für Parkplätze genutzt werden können. Gerade für Anrainer:innen, die ihr Auto einmal pro Woche nutzen, ist das eine sehr passende Alternative zum Parken im öffentlichen Raum.',
   },
   {
@@ -117,30 +117,30 @@ export const garageSteps: GarageStep[] = [
     stage: 'loading',
     label: 'Ladezonen',
     title: 'Neu: Spezialisierte Parkplätze',
-    text: 'Für Geschäfte und Dienstleister:innen im Lichtental gibt es ausgewiesene Ladezonen. Und natürlich werden bei Bedarf auch Behindertenparkplätze gezielt ausgebaut, damit die, die sie dringend brauchen, auch tatsächlich einen freien Platz finden. Diese Maßnahmen entfalten ihre größte Wirkung nicht einzeln, sondern zusammen.',
+    text: 'Für Geschäfte und Dienstleister:innen im Lichtental gibt es ausgewiesene Ladezonen. Behindertenparkplätze werden gezielt ausgebaut, damit die, die sie dringend brauchen, auch tatsächlich einen freien Platz finden.',
   },
 ]
 
-/** A short path from today's street space to two workshop ideas, then free exploration. */
+/** Four notes about participation, the workshops, an implemented idea, and the map controls. */
 export const ideasSteps = [
   {
-    title: 'Aktuell: wenig Platz für Begegnung',
-    text: 'Der öffentliche Raum ist heute stark von Verkehr und parkenden Autos geprägt. Zwischen Fahrbahnen und Stellplätzen bleibt wenig Platz, um sich aufzuhalten oder Ideen aus den Workshops umzusetzen.',
-    focus: 'today',
+    title: 'Gemeinsam Planen',
+    text: 'Nachbar:innen sollen ihr Grätzl aktiv mitgestalten können. Denn sie kennen es am besten und wissen aus ihrem Alltag, was es braucht. Dieses Wissen soll in die Stadtplanung einfließen.',
+    focus: 'planning',
   },
   {
-    title: 'So werden Grätzl-Ideen möglich',
-    text: 'Verkehrsberuhigung, besser genutzte Garagen und neue Bäume verändern das Grätzl: Straßenraum wird frei, Wege werden angenehmer und es entsteht Platz für die Ideen der Nachbar:innen.',
-    focus: 'measures',
+    title: 'Workshops',
+    text: 'Wir haben gemeinsam mit unseren Nachbar:innen in sieben Workshops das Supergrätzl Lichtental geplant. Alle Bewohner:innen waren eingeladen, ihre Ideen und Forderungen auf großen Plänen festzuhalten. Über 250 Menschen haben mitgemacht und über 40 Meter Planmaterial gestaltet. Manche der Ideen widersprechen sich auf den ersten Blick, aber das macht ein vielfältiges Grätzl aus.',
+    focus: 'workshop',
   },
   {
     title: 'Kino an der Kirchenwand',
-    text: 'Die Wand der Schubertkirche könnte zur Leinwand für ein gemeinsames Freiluftkino werden. Mit weniger Durchzugsverkehr und mehr Platz wird diese Idee aus den Workshops vorstellbar.',
+    text: 'Eine Idee haben wir schon umgesetzt: Die Wand der Schubertkirche wurde im Sommer zur Leinwand für ein Freiluftkino.',
     focus: 'cinema',
   },
   {
-    title: 'Ein Treffpunkt am Park',
-    text: 'Auch zusätzliche Sitzplätze am Park könnten Raum für Begegnung schaffen. Das ist nur ein Beispiel: Danach kannst du die übrigen Grätzl-Ideen selbst auf der Karte entdecken.',
-    focus: 'meeting',
+    title: 'Die Karte',
+    text: 'Auf der Karte kannst du zwischen digitaler Karte und Scans der Originalpläne wechseln. Die vielen Ideen und Forderungen kannst du über die Legende filtern. Mehr zu den Workshops und die Pläne als Download findest du unter Info.',
+    focus: 'plans',
   },
 ] as const

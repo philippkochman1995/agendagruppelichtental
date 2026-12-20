@@ -1,0 +1,9 @@
+{
+"type": "FeatureCollection",
+"name": "Kultur_Spiel_Sport",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:EPSG::31256" } },
+"features": [
+{ "type": "Feature", "properties": { "fid": 1, "id": null, "Typ": "Spielbereich für Kinder", "Kategorie1": "Kultur, Spiel und Sport", "Kategorie2": "Spiel", "Kategorie3": null, "Workshop": "Reznicekgasse" }, "geometry": { "type": "MultiPolygon", "coordinates": [ [ [ [ 1940.329935161220874, 343349.016754732700065 ], [ 1940.002736334537076, 343355.495291501050815 ], [ 1944.648959673443642, 343358.767279767838772 ], [ 1953.025249636542412, 343358.112882114481181 ], [ 1955.577400484674172, 343355.560731266334187 ], [ 1941.638730467954929, 343347.119001537910663 ], [ 1940.329935161220874, 343349.016754732700065 ] ] ] ] } },
+{ "type": "Feature", "properties": { "fid": 2, "id": null, "Typ": "Tanzfläche", "Kategorie1": "Kultur, Spiel und Sport", "Kategorie2": "Kultur", "Kategorie3": null, "Workshop": "Reznicekgasse" }, "geometry": { "type": "MultiPolygon", "coordinates": [ [ [ [ 1888.414387994098206, 343329.886529999144841 ], [ 1894.303966874402249, 343332.329614571703132 ], [ 1897.096063528768582, 343327.661577977705747 ], [ 1889.374171219036725, 343324.956734343781136 ], [ 1888.065375912302443, 343327.923337039013859 ], [ 1888.414387994098206, 343329.886529999144841 ] ] ] ] } }
+]
+}

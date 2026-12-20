@@ -37,7 +37,9 @@ export function annotationText(properties: Record<string, unknown>) {
 }
 
 export function kindText(properties: Record<string, unknown>) {
-  return propertyText(properties, ['Art']) ?? propertyTextByPrefix(properties, ['art'])
+  return propertyText(properties, ['Art', 'Typ'])
+    ?? propertyTextByPrefix(properties, ['art'])
+    ?? propertyText(properties, ['Kategorie3', 'Kategorie2'])
 }
 
 export function featureHasDetail(properties: Record<string, unknown>) {
@@ -50,12 +52,13 @@ export function getDemoDetail(feature: FeatureSummary): DemoDetail | null {
   if (!annotation && !kind) return null
 
   const author = propertyText(feature.properties, ['Autor', 'Author', 'Person', 'Von', 'Name'])
-  const source = propertyText(feature.properties, ['Quelle', 'Source', 'Ort', 'Kontext'])
-  const description = annotation ? [kind, author, source].filter(Boolean).join(' · ') : [author, source].filter(Boolean).join(' · ')
+  const source = propertyText(feature.properties, ['Quelle', 'Source', 'Ort', 'Kontext', 'Workshop'])
+  const subtype = propertyText(feature.properties, ['Kategorie3'])
+  const description = [annotation ? kind : null, subtype !== kind ? subtype : null, author, source].filter(Boolean).join(' · ')
   const title = annotation ?? kind
 
   return {
-    title: feature.layerId === 'quote' && annotation ? formatQuote(annotation) : title!,
+    title: feature.layerId === 'quote' ? formatQuote(title!) : title!,
     description,
   }
 }

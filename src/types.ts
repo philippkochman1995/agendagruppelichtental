@@ -1,11 +1,10 @@
 export type CategoryId =
-  | 'green'
-  | 'active-mobility'
-  | 'leisure'
-  | 'water-cleanliness'
-  | 'parking'
+  | 'traffic'
   | 'culture'
-  | 'ground-floor'
+  | 'green'
+  | 'seats'
+  | 'infrastructure'
+  | 'quotes'
 
 export type GeometryKind = 'point' | 'line' | 'polygon'
 
@@ -24,7 +23,7 @@ export interface MapLayer {
   id: string
   label: string
   categoryId: CategoryId
-  url: string
+  sourceId: string
   geometry: GeometryKind
   emoji?: string
 }

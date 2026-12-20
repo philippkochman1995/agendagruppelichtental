@@ -3,11 +3,37 @@
 // 1 Bahnhof: cars glide into the garage under the Franz-Josefs-Bahnhof (Althan Quartier) and line up there.
 // 2 Garage: cars glide into a building on Reznicekgasse and line up inside.
 // 3 Sharing: car-sharing cars appear on three streets, a few private cars next to them disappear.
-// 4 Ladezonen: the loading zones of the traffic concept appear as yellow road markings, the cars on them leave.
+// 4 Spezialparkplätze: loading zones and accessible bays appear as road markings, the cars on them leave.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { PARK_EXTENSION_ROUTE, PEDESTRIAN_WIDTH, trafficConcepts } from '../traffic'
 
 type Ring = [number, number][]
+
+/** Use the southwest quarter of the Reznicekgasse building for the garage symbol and car targets. */
+export function lowerLeftGarageFootprint(rings: Ring[]): Ring[] {
+  const points = rings.flat()
+  if (!points.length) return []
+  const xs = points.map((point) => point[0]), ys = points.map((point) => point[1])
+  const middleX = (Math.min(...xs) + Math.max(...xs)) / 2
+  const middleY = (Math.min(...ys) + Math.max(...ys)) / 2
+  const clip = (ring: Ring, axis: 0 | 1, limit: number): Ring => {
+    const source = ring.length > 1 && ring[0][0] === ring.at(-1)?.[0] && ring[0][1] === ring.at(-1)?.[1] ? ring.slice(0, -1) : ring
+    const result: Ring = []
+    for (let index = 0; index < source.length; index += 1) {
+      const previous = source[(index + source.length - 1) % source.length]
+      const current = source[index]
+      const before = previous[axis] <= limit, inside = current[axis] <= limit
+      if (before !== inside) {
+        const ratio = (limit - previous[axis]) / (current[axis] - previous[axis])
+        result.push([previous[0] + ratio * (current[0] - previous[0]), previous[1] + ratio * (current[1] - previous[1])])
+      }
+      if (inside) result.push(current)
+    }
+    return result
+  }
+  return rings.map((ring) => clip(clip(ring, 0, middleX), 1, middleY)).filter((ring) => ring.length >= 3)
+}
 
 export type GarageStage = 'start' | 'station' | 'garage' | 'sharing' | 'loading' | 'all'
 const STAGE_INDEX: Record<GarageStage, number> = { start: 0, station: 1, garage: 2, sharing: 3, loading: 4, all: 5 }
@@ -42,6 +68,12 @@ const LOADING_ZONES: { at: [number, number]; length: number }[] = [
   { at: [81.6, 55.5], length: 20 },
   { at: [83.3, -83.5], length: 16 },
 ]
+/** Three accessible bays from Verkehr_Polygon.geojson, away from the loading zones (local metres). */
+const ACCESSIBLE_BAYS: Spot[] = [
+  { x: 0.6, y: -126.1, angle: 1.84 },
+  { x: -134.2, y: 108.4, angle: 0.27 },
+  { x: 38.8, y: 202.3, angle: 1.23 },
+]
 /** the street that shows the problem today: Badgasse from the Reznicekgasse to the Lichtentaler Gasse, parked up on both sides */
 const JAM_STREET: [number, number][] = [[42.8, 184.8], [82.5, 41.2]]
 /** middle of the close-up on that street, and where its symbol stands */
@@ -52,6 +84,7 @@ const JAM_TO_STATION = 16
 const CROSSING_CLEAR = 13
 /** cars are drawn a bit larger than life, so they read at the distances the tour looks from */
 const CAR_SCALE = 1.5
+const CAR_RADIUS = Math.hypot(4.3, 1.85) * CAR_SCALE / 2
 const CAR_COLOURS = ['#d8d3ca', '#8e99a6', '#45525f', '#b4574d', '#ece8e1', '#6a86a3', '#c9b48f', '#3c4a3f']
 /** time a car takes to glide into its garage, and the pause before the next one sets off (ms) */
 const GLIDE = 2300
@@ -81,6 +114,17 @@ function distanceToPath(path: Ring, x: number, y: number) {
   return Math.min(...path.slice(1).map((point, i) => distanceToRing([path[i], point], x, y)))
 }
 
+/** A car must stay clear of the pedestrian strip, including its body, not only its centre. */
+export function carOverlapsPedestrianZone(spot: Spot, margin = 0) {
+  const clearance = PEDESTRIAN_WIDTH / 2 + CAR_RADIUS + margin
+  return (trafficConcepts.neu.pedestrian ?? []).some((route) => distanceToPath(route, spot.x, spot.y) <= clearance)
+}
+
+/** The Lichtentaler Gasse beside the church is already part of the park, even in the current view. */
+export function carOverlapsExistingParkExtension(spot: Spot) {
+  return distanceToPath(PARK_EXTENSION_ROUTE, spot.x, spot.y) <= 13 / 2 + CAR_RADIUS
+}
+
 const world = (x: number, y: number, height = 0) => new THREE.Vector3(x, height, -y)
 
 interface Spot { x: number; y: number; angle: number }
@@ -94,13 +138,15 @@ interface Car {
   order: number
   /** the car fades away on its spot (it makes room for car sharing or a loading zone) */
   vanish: 'fade' | null
+  /** cars in a pedestrian zone change directly to a safe street spot in the new view */
+  relocate: boolean
   placed: 'home' | 'target'
   /** quick: Bestand / Neu switched, the car just fades (no glide) */
   anim: { start: number; delay: number; quick?: boolean } | null
   /** time the car appeared at its new place (Bestand / Neu switched): it fades in */
   fadeIn: number | null
 }
-interface Mark { element: HTMLDivElement; position: THREE.Vector3; stage: number }
+interface Mark { element: HTMLDivElement; position: THREE.Vector3; stage: number; kind: keyof typeof ICONS; autoCaption: boolean }
 
 /** Low-poly car like the rest of the map: body, cabin and, for car sharing, a roof stripe. Length along +x. */
 function makeCar(geometries: { body: THREE.BufferGeometry; cabin: THREE.BufferGeometry; stripe: THREE.BufferGeometry }, colour: string, sharing = false, shared?: Map<string, THREE.Material[]>) {
@@ -158,11 +204,48 @@ function loadingTexture() {
   return texture
 }
 
+/** Blue road marking with a white wheelchair symbol for an accessible bay. */
+function accessibleTexture() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 112
+  const context = canvas.getContext('2d')!
+  context.fillStyle = 'rgba(32, 99, 197, 0.78)'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.strokeStyle = '#ffffff'
+  context.lineWidth = 6
+  context.strokeRect(4, 4, canvas.width - 8, canvas.height - 8)
+  context.strokeStyle = '#ffffff'
+  context.fillStyle = '#ffffff'
+  context.lineWidth = 8
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+  context.beginPath()
+  context.arc(106, 77, 25, 0, Math.PI * 2)
+  context.stroke()
+  context.beginPath()
+  context.arc(113, 24, 7, 0, Math.PI * 2)
+  context.fill()
+  context.beginPath()
+  context.moveTo(113, 38)
+  context.lineTo(113, 62)
+  context.lineTo(151, 62)
+  context.lineTo(171, 90)
+  context.moveTo(113, 48)
+  context.lineTo(143, 48)
+  context.stroke()
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 8
+  return texture
+}
+
 const ICONS = {
   parking: '<b>P</b>',
   jam: '<b>!</b>',
   sharing: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 16V11l2-4.5h10L19 11v5" /><path d="M3.5 16h17" /><circle cx="7.5" cy="16.5" r="1.6" /><circle cx="16.5" cy="16.5" r="1.6" /><path d="M9 4.5c1.8-1.4 4.2-1.4 6 0" /></svg>',
   loading: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5h11v9h-11z" /><path d="M13.5 9.5h4l3 3v3h-7" /><circle cx="6" cy="17" r="1.6" /><circle cx="17" cy="17" r="1.6" /></svg>',
+  accessible: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="3.5" r="1.5"/><path d="M10 6v6h6l2 5h2"/><path d="M7 8h7M5 13a7 7 0 1 0 12 6"/></svg>',
 }
 
 export class GarageScene {
@@ -208,7 +291,7 @@ export class GarageScene {
   }
 
   /** A symbol on the map; its caption shows at its own step of the tour, on hover, or on tap */
-  private addMark(stage: GarageStage, kind: keyof typeof ICONS, caption: string, x: number, y: number, height: number) {
+  private addMark(stage: GarageStage, kind: keyof typeof ICONS, caption: string, x: number, y: number, height: number, autoCaption = true) {
     const element = document.createElement('div')
     element.className = `map-mark is-${kind}`
     element.innerHTML = `<div class="mark-body"><span class="mark-icon" role="img" aria-label="${caption}">${ICONS[kind]}</span><span class="mark-caption">${caption}</span></div>`
@@ -225,7 +308,7 @@ export class GarageScene {
     })
     if (this.onWheel) icon.addEventListener('wheel', this.onWheel, { passive: false })
     this.layer.appendChild(element)
-    this.marks.push({ element, position: world(x, y, height), stage: STAGE_INDEX[stage] })
+    this.marks.push({ element, position: world(x, y, height), stage: STAGE_INDEX[stage], kind, autoCaption })
   }
 
   /** A footprint in calm blue with its outline: a garage the cars move into (overlapping parts read as one area) */
@@ -324,6 +407,7 @@ export class GarageScene {
         if (!pointInRing(focus, x, y)) continue
         if (buildings.some((ring) => pointInRing(ring, x, y) || distanceToRing(ring, x, y) < 0.8)) continue
         if (green.some((ring) => pointInRing(ring, x, y))) continue
+        if (carOverlapsExistingParkExtension({ x, y, angle })) continue
         if (homes.some((other) => Math.hypot(other.x - x, other.y - y) < 9)) continue
         homes.push({ x, y, angle })
       }
@@ -391,7 +475,14 @@ export class GarageScene {
     const garageCentre: [number, number] = garageMain ? ringCentre(garageMain) : GARAGE
 
     // --- who goes where: the cars nearest to each garage move there, some make room for car sharing and loading
-    const free = homes.map((home) => ({ home }))
+    // Keep today's parked streets in the opening view. In the new concept, cars in pedestrian zones move to safe streets.
+    const pedestrianCars: Spot[] = []
+    const free: { home: Spot }[] = []
+    homes.forEach((home) => {
+      if (carOverlapsPedestrianZone(home)) pedestrianCars.push(home)
+      else free.push({ home })
+    })
+    const relocated = this.relocationSpots(pedestrianCars, [...free.map(({ home }) => home), ...jam], crossings)
     const take = (count: number, x: number, y: number, within = Infinity) => {
       free.sort((a, b) => Math.hypot(a.home.x - x, a.home.y - y) - Math.hypot(b.home.x - x, b.home.y - y))
       let n = 0
@@ -402,19 +493,20 @@ export class GarageScene {
     const toGarage = take(garageSlots.length, garageCentre[0] + 30, garageCentre[1])
     const replaced = this.sharingSpots.flatMap((spot, i) => take(i === 0 ? 3 : 2, spot.x, spot.y, 45))
     const cleared = this.loadingSpots.flatMap((spot) => take(2, spot.x, spot.y, 13))
+    cleared.push(...ACCESSIBLE_BAYS.flatMap((spot) => take(1, spot.x, spot.y, 8)))
 
     let colour = 0
     const queue = new Map<number, number>()
     // the cars that stay put share their materials (there are many of them); the others fade on their own
     const shared = new Map<string, THREE.Material[]>()
-    const addCar = (home: Spot, target: Spot | null, stage: number, vanish: Car['vanish']) => {
+    const addCar = (home: Spot, target: Spot | null, stage: number, vanish: Car['vanish'], relocate = false) => {
       const tint = CAR_COLOURS[colour++ % CAR_COLOURS.length]
       const object = makeCar(geometries, tint, false, stage === 0 ? shared : undefined)
       const order = queue.get(stage) ?? 0
       // only the cars that drive set off one after the other; the ones that fade go along with them
       if (!vanish) queue.set(stage, order + 1)
       this.root.add(object)
-      this.cars.push({ object, home, target, stage, order, vanish, placed: 'home', anim: null, fadeIn: null })
+      this.cars.push({ object, home, target, stage, order, vanish, relocate, placed: 'home', anim: null, fadeIn: null })
     }
     // the Badgasse cars set off first, then the others
     // a spread-out dozen of them drives over, the others fade away on their spots at the same time
@@ -426,6 +518,10 @@ export class GarageScene {
       addCar(home, target ?? home, STAGE_INDEX.station, target ? null : 'fade')
     })
     toStation.forEach((home, i) => addCar(home, this.stationSlots[jam.length + i], STAGE_INDEX.station, null))
+    pedestrianCars.forEach((home, index) => {
+      const target = relocated[index]
+      addCar(home, target ?? home, STAGE_INDEX.station, target ? null : 'fade', true)
+    })
     this.addMark('start', 'jam', 'Parkplatznot', JAM_CENTRE[0], JAM_CENTRE[1], 3)
     toGarage.forEach((home, i) => addCar(home, garageSlots[i], STAGE_INDEX.garage, null))
     replaced.forEach((home) => addCar(home, home, STAGE_INDEX.sharing, 'fade'))
@@ -459,7 +555,7 @@ export class GarageScene {
       this.addMark('sharing', 'sharing', 'Carsharing', spot.x, spot.y, 3)
     })
 
-    // --- 4 Loading zones of the traffic concept: laid onto the nearest street (kerb side)
+    // --- 4 Loading zones and accessible bays from the traffic concept
     const loading = this.keep(new THREE.MeshBasicMaterial({ map: this.keep(loadingTexture()), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }))
     const zoneGeometry = this.keep(new THREE.PlaneGeometry(20, 3.6))
     this.loadingSpots.forEach((zone) => {
@@ -470,6 +566,16 @@ export class GarageScene {
       mesh.renderOrder = 22
       this.addToStage('loading', mesh)
       this.addMark('loading', 'loading', 'Ladezone', zone.x, zone.y, 2)
+    })
+    const accessible = this.keep(new THREE.MeshBasicMaterial({ map: this.keep(accessibleTexture()), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }))
+    const bayGeometry = this.keep(new THREE.PlaneGeometry(6.2, 2.4))
+    ACCESSIBLE_BAYS.forEach((bay) => {
+      const mesh = new THREE.Mesh(bayGeometry, accessible)
+      mesh.rotation.set(-Math.PI / 2, 0, bay.angle)
+      mesh.position.copy(world(bay.x, bay.y, 0.82))
+      mesh.renderOrder = 23
+      this.addToStage('loading', mesh)
+      this.addMark('loading', 'accessible', 'Behindertenparkplatz', bay.x, bay.y, 2)
     })
   }
 
@@ -490,7 +596,44 @@ export class GarageScene {
     return { x: best.x - Math.sin(best.angle) * kerb * best.side, y: best.y + Math.cos(best.angle) * kerb * best.side, angle: best.angle }
   }
 
-  /** Is something of a stage on the map? At the Ladezonen step only the loading zones show (the rest comes back with Neu) */
+  /** Unoccupied kerbside places outside the traffic concept's pedestrian routes. */
+  private relocationSpots(cars: Spot[], occupied: Spot[], crossings: { x: number; y: number }[]): (Spot | null)[] {
+    const { focus, streets, buildings, green } = this.input
+    const candidates: Spot[] = []
+    const near = (x: number, y: number, spots: Spot[], radius: number) => spots.some((spot) => Math.hypot(spot.x - x, spot.y - y) < radius)
+    for (const [x1, y1, x2, y2] of streets) {
+      const length = Math.hypot(x2 - x1, y2 - y1)
+      if (length < 25 || !pointInRing(focus, x1, y1) || !pointInRing(focus, x2, y2)) continue
+      const angle = Math.atan2(y2 - y1, x2 - x1)
+      const nx = -Math.sin(angle), ny = Math.cos(angle)
+      for (const side of [-1, 1]) {
+        for (let along = 11; along < length - 11; along += 11) {
+          const x = x1 + Math.cos(angle) * along + nx * 4 * side
+          const y = y1 + Math.sin(angle) * along + ny * 4 * side
+          const spot = { x, y, angle }
+          if (!pointInRing(focus, x, y) || carOverlapsPedestrianZone(spot) || carOverlapsExistingParkExtension(spot)) continue
+          if (buildings.some((ring) => pointInRing(ring, x, y) || distanceToRing(ring, x, y) < 0.8)) continue
+          if (green.some((ring) => pointInRing(ring, x, y))) continue
+          if (crossings.some((node) => Math.hypot(node.x - x, node.y - y) < CROSSING_CLEAR)) continue
+          if (near(x, y, occupied, 9) || near(x, y, candidates, 9) || near(x, y, this.sharingSpots, 9)) continue
+          if (this.loadingSpots.some((zone) => Math.hypot(zone.x - x, zone.y - y) < zone.length / 2 + 5)) continue
+          if (near(x, y, ACCESSIBLE_BAYS, 9)) continue
+          candidates.push(spot)
+        }
+      }
+    }
+    return cars.map((home) => {
+      let nearest = -1
+      let distance = Infinity
+      candidates.forEach((candidate, index) => {
+        const next = Math.hypot(home.x - candidate.x, home.y - candidate.y)
+        if (next < distance) { nearest = index; distance = next }
+      })
+      return nearest < 0 ? null : candidates.splice(nearest, 1)[0]
+    })
+  }
+
+  /** Is something of a stage on the map? At the specialised parking step only its markings show (the rest comes back with Neu) */
   private shows(index: number, objectStage: number) {
     if (objectStage === STAGE_INDEX.start) return index === STAGE_INDEX.start
     if (index === STAGE_INDEX.loading) return objectStage === STAGE_INDEX.loading
@@ -525,7 +668,10 @@ export class GarageScene {
       if (previous >= 0 && previous < car.stage) {
         this.placeCar(car, 'home')
         // tour: first a moment on the street, so you see where they come from; Bestand / Neu: no trip, they are just there
-        if (glide) car.anim = { start: now, delay: 700 + car.order * STAGGER }
+        if (car.relocate) {
+          this.placeCar(car, 'target')
+          if (!car.vanish) { car.fadeIn = now; setOpacity(car.object, 0) }
+        } else if (glide) car.anim = { start: now, delay: 700 + car.order * STAGGER }
         else if (car.vanish) car.anim = { start: now, delay: 0, quick: true }
         else { this.placeCar(car, 'target'); car.fadeIn = now; setOpacity(car.object, 0) }
       } else if (!car.anim) this.placeCar(car, 'target')
@@ -538,9 +684,18 @@ export class GarageScene {
     if (this.sharingAnim === now) this.sharingCars.forEach((car) => car.scale.setScalar(0.0001))
     else if (this.sharingAnim === null) this.sharingCars.forEach((car) => car.scale.setScalar(CAR_SCALE))
     this.marks.forEach((mark) => {
-      mark.element.classList.toggle('is-current', glide && mark.stage === index)
+      mark.element.classList.toggle('is-current', glide && mark.stage === index && mark.autoCaption)
       mark.element.classList.remove('is-hover')
     })
+    this.removeCarsFromPedestrianZones()
+  }
+
+  /** All Supergrätzl garage views keep street cars clear of the green pedestrian routes from the traffic concept. */
+  private removeCarsFromPedestrianZones() {
+    if (this.stage < STAGE_INDEX.station) return
+    const inZone = (car: THREE.Group) => car.position.y < 3 && carOverlapsPedestrianZone({ x: car.position.x, y: -car.position.z, angle: car.rotation.y }, 6)
+    this.cars.forEach((car) => { if (inZone(car.object)) car.object.visible = false })
+    this.sharingCars.forEach((car) => { if (inZone(car)) car.visible = false })
   }
 
   private placeCar(car: Car, where: 'home' | 'target') {
@@ -611,28 +766,48 @@ export class GarageScene {
       })
       if (done) this.sharingAnim = null
     }
-    const projected = new THREE.Vector3()
+    this.removeCarsFromPedestrianZones()
     // the tour card lies over the map on wide screens: captions that would run into it open to the left instead
     const cardRect = this.layer.parentElement?.closest('.map-stage')?.querySelector('.tour-card')?.getBoundingClientRect()
     const layerRect = cardRect ? this.layer.getBoundingClientRect() : null
     const card = cardRect && layerRect ? { left: cardRect.left - layerRect.left, right: cardRect.right - layerRect.left, top: cardRect.top - layerRect.top, bottom: cardRect.bottom - layerRect.top } : null
+    const visibleMarks: { mark: Mark; anchor: number; y: number }[] = []
     for (const mark of this.marks) {
       const shown = this.shows(this.stage, mark.stage)
-      projected.copy(mark.position).project(camera)
+      const projected = mark.position.clone().project(camera)
       const onScreen = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1
       mark.element.style.display = shown && onScreen ? '' : 'none'
       if (!shown || !onScreen) continue
-      // the symbol's tip sits on its place, the caption runs to the right of it (or to the left when there is no room)
-      // the width the symbol has once its caption is open (not the width while it animates), so the side does not flicker
-      const open = mark.element.classList.contains('is-current') || mark.element.classList.contains('is-hover')
+      visibleMarks.push({ mark, anchor: (projected.x * 0.5 + 0.5) * width, y: (-projected.y * 0.5 + 0.5) * height })
+    }
+    type Bounds = { left: number; right: number; top: number; bottom: number }
+    const overlaps = (a: Bounds, b: Bounds, gap = 4) => a.left < b.right + gap && a.right > b.left - gap && a.top < b.bottom + gap && a.bottom > b.top - gap
+    const iconBounds = visibleMarks.map(({ mark, anchor, y }) => ({ mark, left: anchor - 13, right: anchor + 13, top: y - 35, bottom: y - 9 }))
+    const occupied: Bounds[] = []
+    // Give the three accessible bays first choice of space; other labels use what remains.
+    const ordered = this.stage === STAGE_INDEX.loading
+      ? [...visibleMarks.filter(({ mark }) => mark.kind === 'accessible'), ...visibleMarks.filter(({ mark }) => mark.kind !== 'accessible')]
+      : visibleMarks
+    for (const { mark, anchor, y } of ordered) {
+      const hovered = mark.element.classList.contains('is-hover')
+      const requested = mark.element.classList.contains('is-current') || hovered
       const caption = mark.element.querySelector('.mark-caption') as HTMLElement | null
-      const bodyWidth = open && caption ? 26 + 6 + Math.min(250, caption.scrollWidth + (caption.offsetWidth > 1 ? 0 : 20)) : 26
-      const anchor = (projected.x * 0.5 + 0.5) * width
-      const y = (-projected.y * 0.5 + 0.5) * height
-      const right = anchor - 13 + bodyWidth
-      const intoCard = card !== null && anchor < card.left && right > card.left - 8 && y > card.top && y - 40 < card.bottom
-      const flip = bodyWidth > 40 && (right > width - 10 || intoCard)
+      // Use the caption's full width during its opening animation, so placement does not jump.
+      const labelWidth = requested && caption ? 26 + 6 + Math.min(250, caption.scrollWidth + (caption.offsetWidth > 1 ? 0 : 20)) : 26
+      const rightBounds = { left: anchor - 13, right: anchor - 13 + labelWidth, top: y - 35, bottom: y - 9 }
+      const leftBounds = { left: anchor + 13 - labelWidth, right: anchor + 13, top: y - 35, bottom: y - 9 }
+      const fits = (bounds: Bounds) => bounds.left >= 10 && bounds.right <= width - 10 && bounds.top >= 10 && bounds.bottom <= height - 10
+        && !(card && overlaps(bounds, card, 8))
+        && !occupied.some((other) => overlaps(bounds, other, 6))
+        && !iconBounds.some((other) => other.mark !== mark && overlaps(bounds, other, 3))
+      const rightFits = requested && fits(rightBounds)
+      const leftFits = requested && !rightFits && fits(leftBounds)
+      const open = requested && (rightFits || leftFits || hovered)
+      const flip = open && (leftFits || (!rightFits && (rightBounds.right > width - 10 || Boolean(card && overlaps(rightBounds, card, 8)))))
+      mark.element.classList.toggle('is-caption-hidden', requested && !open)
       mark.element.classList.toggle('is-flipped', flip)
+      if (open && (rightFits || leftFits)) occupied.push(flip ? leftBounds : rightBounds)
+      const bodyWidth = open ? labelWidth : 26
       const x = flip ? Math.min(width - 23, Math.max(bodyWidth - 13 + 10, anchor)) : Math.min(width - bodyWidth + 13 - 10, Math.max(23, anchor))
       mark.element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
     }
@@ -674,6 +849,7 @@ export class GarageScene {
       return { x: spot.x, y: spot.y + 4, width: 72, height: 60 }
     } else {
       this.loadingSpots.forEach((zone) => points.push([zone.x, zone.y]))
+      ACCESSIBLE_BAYS.forEach((bay) => points.push([bay.x, bay.y]))
     }
     const xs = points.map((p) => p[0]), ys = points.map((p) => p[1])
     const minX = Math.min(...xs) - margin, maxX = Math.max(...xs) + margin, minY = Math.min(...ys) - margin, maxY = Math.max(...ys) + margin

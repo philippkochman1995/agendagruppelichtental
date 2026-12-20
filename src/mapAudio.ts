@@ -1,5 +1,5 @@
-/** overview / park: Grätzl-Ideen; traffic-*: the traffic tour (Bestand loud, Neu calmer, pedestrian zones with birds) */
-export type AudioMode = 'overview' | 'park' | 'traffic-busy' | 'traffic-calm' | 'traffic-quiet'
+/** Ambience for the overview, park, workshop and traffic chapters. */
+export type AudioMode = 'overview' | 'park' | 'ideas-map' | 'workshop' | 'cinema' | 'traffic-busy' | 'traffic-calm' | 'traffic-quiet'
 
 interface AmbientHandle {
   stop: () => void
@@ -53,46 +53,223 @@ function stopNodes(nodes: Array<AudioNode | AudioScheduledSourceNode>, gain?: Ga
   }, 260)
 }
 
+const overviewBuffers = new WeakMap<AudioContext, Promise<AudioBuffer>>()
+
+function overviewBuffer(context: AudioContext) {
+  let pending = overviewBuffers.get(context)
+  if (!pending) {
+    pending = fetch(`${import.meta.env.BASE_URL}audio/overview-union-square.mp3`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Overview audio: ${response.status}`)
+        return response.arrayBuffer()
+      })
+      .then((bytes) => context.decodeAudioData(bytes))
+      .catch((error) => {
+        overviewBuffers.delete(context)
+        throw error
+      })
+    overviewBuffers.set(context, pending)
+  }
+  return pending
+}
+
+/** A field recording of a city park with voices, footsteps, birds and distant traffic. */
 export function createOverviewAmbient(runtime: AudioRuntime): AmbientHandle {
   const { context, master } = runtime
   const group = context.createGain()
   group.gain.value = 0.001
   group.connect(master)
-  group.gain.setTargetAtTime(0.72, context.currentTime, 0.18)
+  // The supplied field recording has a peak around -32 dBFS; lift it without re-encoding.
+  const recordingGain = context.createGain()
+  recordingGain.gain.value = Math.pow(10, 29.5 / 20)
+  recordingGain.connect(group)
+  let source: AudioBufferSourceNode | null = null
+  let stopped = false
 
-  const city = createNoiseSource(context)
-  const cityFilter = context.createBiquadFilter()
-  cityFilter.type = 'lowpass'
-  cityFilter.frequency.value = 760
-  cityFilter.Q.value = 0.55
-  const cityGain = context.createGain()
-  cityGain.gain.value = 0.19
-  city.connect(cityFilter).connect(cityGain).connect(group)
+  void overviewBuffer(context).then((buffer) => {
+    if (stopped) return
+    source = context.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    source.connect(recordingGain)
+    source.start()
+    group.gain.setTargetAtTime(0.58, context.currentTime, 0.35)
+  }).catch(() => {
+    if (!stopped) {
+      recordingGain.disconnect()
+      group.disconnect()
+    }
+  })
 
-  const distance = createNoiseSource(context)
-  const distanceFilter = context.createBiquadFilter()
-  distanceFilter.type = 'bandpass'
-  distanceFilter.frequency.value = 260
-  distanceFilter.Q.value = 0.7
-  const distanceGain = context.createGain()
-  distanceGain.gain.value = 0.09
-  distance.connect(distanceFilter).connect(distanceGain).connect(group)
-
-  const hum = context.createOscillator()
-  hum.type = 'sine'
-  hum.frequency.value = 86
-  const humGain = context.createGain()
-  humGain.gain.value = 0.025
-  hum.connect(humGain).connect(group)
-
-  city.start()
-  distance.start()
-  hum.start()
-
-  return { stop: () => stopNodes([city, distance, hum, cityFilter, distanceFilter, cityGain, distanceGain, humGain, group], group) }
+  return { stop: () => {
+    stopped = true
+    stopNodes(source ? [source, recordingGain, group] : [recordingGain, group], group)
+  } }
 }
 
-export function createParkAmbient(runtime: AudioRuntime): AmbientHandle {
+const workshopBuffers = new WeakMap<AudioContext, Promise<AudioBuffer>>()
+
+/** Load the real outdoor conversation once per audio context. */
+function workshopBuffer(context: AudioContext) {
+  let pending = workshopBuffers.get(context)
+  if (!pending) {
+    pending = fetch(`${import.meta.env.BASE_URL}audio/workshop-crowd.mp3`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Workshop audio: ${response.status}`)
+        return response.arrayBuffer()
+      })
+      .then((bytes) => context.decodeAudioData(bytes))
+      .catch((error) => {
+        workshopBuffers.delete(context)
+        throw error
+      })
+    workshopBuffers.set(context, pending)
+  }
+  return pending
+}
+
+/** A field recording of people talking outdoors, without the traffic bed. */
+export function createWorkshopAmbient(runtime: AudioRuntime): AmbientHandle {
+  const { context, master } = runtime
+  const group = context.createGain()
+  group.gain.value = 0.001
+  group.connect(master)
+  let source: AudioBufferSourceNode | null = null
+  let stopped = false
+
+  void workshopBuffer(context).then((buffer) => {
+    if (stopped) return
+    source = context.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    source.connect(group)
+    source.start()
+    group.gain.setTargetAtTime(0.6, context.currentTime, 0.25)
+  }).catch(() => {
+    if (!stopped) group.disconnect()
+  })
+
+  return { stop: () => {
+    stopped = true
+    stopNodes(source ? [source, group] : [group], group)
+  } }
+}
+
+type CinemaFile = 'cinema-crickets.mp3' | 'cinema-projector.mp3' | 'cinema-laughter.mp3'
+const cinemaBuffers = new WeakMap<AudioContext, Map<CinemaFile, Promise<AudioBuffer>>>()
+
+function cinemaBuffer(context: AudioContext, file: CinemaFile) {
+  let buffers = cinemaBuffers.get(context)
+  if (!buffers) {
+    buffers = new Map()
+    cinemaBuffers.set(context, buffers)
+  }
+  const cache = buffers
+  let pending = cache.get(file)
+  if (!pending) {
+    pending = fetch(`${import.meta.env.BASE_URL}audio/${file}`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Cinema audio: ${response.status}`)
+        return response.arrayBuffer()
+      })
+      .then((bytes) => context.decodeAudioData(bytes))
+      .catch((error) => {
+        cache.delete(file)
+        throw error
+      })
+    cache.set(file, pending)
+  }
+  return pending
+}
+
+/** An outdoor cinema at night: real crickets, brief distant voices and laughter, a muffled old projector. */
+export function createCinemaAmbient(runtime: AudioRuntime): AmbientHandle {
+  const { context, master } = runtime
+  const group = context.createGain()
+  group.gain.value = 0.8
+  group.connect(master)
+  const timers = new Set<number>()
+  const sources = new Set<AudioBufferSourceNode>()
+  const nodes = new Set<AudioNode>()
+  let stopped = false
+
+  const track = (source: AudioBufferSourceNode, attached: AudioNode[]) => {
+    sources.add(source)
+    attached.forEach((node) => nodes.add(node))
+    source.onended = () => {
+      sources.delete(source)
+      source.disconnect()
+      attached.forEach((node) => { nodes.delete(node); node.disconnect() })
+    }
+  }
+
+  const playSnippet = (buffer: AudioBuffer, duration: number, peak: number, cutoff: number) => {
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    const filter = context.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.value = cutoff
+    const gain = context.createGain()
+    const now = context.currentTime
+    const fade = Math.min(0.75, duration / 4)
+    gain.gain.setValueAtTime(0, now)
+    gain.gain.linearRampToValueAtTime(peak, now + fade)
+    gain.gain.setValueAtTime(peak, now + duration - fade)
+    gain.gain.linearRampToValueAtTime(0, now + duration)
+    source.connect(filter).connect(gain).connect(group)
+    track(source, [filter, gain])
+    source.start(now, Math.random() * Math.max(0, buffer.duration - duration), duration)
+  }
+
+  const schedule = (buffer: AudioBuffer, firstDelay: [number, number], repeatDelay: [number, number], duration: [number, number], peak: number, cutoff: number) => {
+    const next = (first: boolean) => {
+      const [min, max] = first ? firstDelay : repeatDelay
+      const timer = window.setTimeout(() => {
+        timers.delete(timer)
+        if (stopped) return
+        playSnippet(buffer, duration[0] + Math.random() * (duration[1] - duration[0]), peak, cutoff)
+        next(false)
+      }, min + Math.random() * (max - min))
+      timers.add(timer)
+    }
+    next(true)
+  }
+
+  void cinemaBuffer(context, 'cinema-crickets.mp3').then((buffer) => {
+    if (stopped) return
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    const gain = context.createGain()
+    gain.gain.value = 1.5
+    source.connect(gain).connect(group)
+    track(source, [gain])
+    source.start()
+  }).catch(() => { /* other recordings remain available */ })
+
+  void workshopBuffer(context).then((buffer) => {
+    if (!stopped) schedule(buffer, [3500, 5500], [17000, 28000], [2.4, 3.5], 0.4, 2100)
+  }).catch(() => {})
+  void cinemaBuffer(context, 'cinema-laughter.mp3').then((buffer) => {
+    if (!stopped) schedule(buffer, [9000, 12000], [35000, 55000], [2.5, 3.5], 0.38, 1700)
+  }).catch(() => {})
+  void cinemaBuffer(context, 'cinema-projector.mp3').then((buffer) => {
+    if (!stopped) schedule(buffer, [7000, 9000], [28000, 40000], [6, 9], 3, 1100)
+  }).catch(() => {})
+
+  return { stop: () => {
+    stopped = true
+    timers.forEach((timer) => window.clearTimeout(timer))
+    group.gain.setTargetAtTime(0, context.currentTime, 0.08)
+    window.setTimeout(() => {
+      sources.forEach((source) => { try { source.stop() } catch { /* already stopped */ } })
+      nodes.forEach((node) => { try { node.disconnect() } catch { /* already disconnected */ } })
+      group.disconnect()
+    }, 260)
+  } }
+}
+
+export function createParkAmbient(runtime: AudioRuntime, withBirds = true): AmbientHandle {
   const { context, master } = runtime
   const group = context.createGain()
   group.gain.value = 0.001
@@ -139,12 +316,13 @@ export function createParkAmbient(runtime: AudioRuntime): AmbientHandle {
 
   leaves.start()
   softCity.start()
-  const birdInterval = window.setInterval(playBird, 1150)
-  window.setTimeout(playBird, 260)
+  const birdInterval = withBirds ? window.setInterval(playBird, 1150) : null
+  const firstBird = withBirds ? window.setTimeout(playBird, 260) : null
 
   return {
     stop: () => {
-      window.clearInterval(birdInterval)
+      if (birdInterval !== null) window.clearInterval(birdInterval)
+      if (firstBird !== null) window.clearTimeout(firstBird)
       stopNodes([leaves, softCity, leafFilter, softCityFilter, leafGain, softCityGain, group], group)
     },
   }

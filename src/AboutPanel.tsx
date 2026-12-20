@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Demands } from './Demands'
 
 const base = import.meta.env.BASE_URL
+// Add the new workshop archive URL here when it is provided.
+const workshopPlansUrl = ''
 
 const workshopPhotos = [
   { src: `${base}about/workshop-1.webp`, alt: 'Workshop auf der Straße: Holzbäume und Symbole auf einem langen Plan der Gasse' },
@@ -24,7 +26,7 @@ const partners = [
   { src: 'smarterthancar.svg', name: 'smarterthancar', fit: 'long' },
   { src: 'wmw.png', name: 'WMW', fit: 'compact' },
   { src: 'dut.webp', name: 'DUT – Driving Urban Transitions', fit: 'long' },
-]
+].sort((a, b) => a.name.localeCompare(b.name, 'de'))
 
 /** Photos of the workshops, one at a time: swipe, or use the arrows and dots */
 function Slideshow() {
@@ -79,7 +81,10 @@ export function AboutPanel({ onClose }: { onClose: () => void }) {
           <p>Stell dir vor, dein Grätzl bietet mehr Orte zum Verweilen, zum Spielen und Entspannen. Raum für Aktivitäten, für die davor kein Platz war. So ein Grätzl braucht eine gerechte Verteilung des öffentlichen Raums. Weniger Stellplätze für Autos, dafür mehr Orte für eine gute Nachbarschaft. Auf dieser Website findest du eine Karte, auf der du die Forderungen unserer Nachbar:innen für genau so ein Grätzl siehst. Ein Supergrätzl.</p>
           <p>Das Lichtental, unser Grätzl im 9. Bezirk, liegt zwischen Liechtensteinstraße, Althanstraße und Alserbachstraße. Es ist ein besonderes Grätzl, mit viel Schubert, einem Einhorn und der höchsten Dichte an Gemeindebauten im Bezirk. Im Zentrum liegt der Lichtentaler Park, die VHS Marktgasse, das Jugendzentrum, mehrere Kindergärten und die Schubertkirche.</p>
           <p>Wir wohnen im Grätzl und haben uns in den letzten Jahren viele Gedanken gemacht, wie wir das Leben im Lichtental verbessern könnten. Fasziniert hat uns die Idee des Supergrätzls - die Wiener Version eines stadtplanerischen Konzepts, wie man es schon in anderen Städten findet. In einem Supergrätzl ist die aktive Nutzung des öffentlichen Raums die Priorität. Autos sollen nicht mehr das Grätzl durchqueren und Stellplätze werden weitgehend entfernt. Mit Hilfe des Forschungsprojekts TuneOurBlock haben wir ein Verkehrskonzept für das Supergrätzl Lichtental entwickelt. Wir haben auch herausgefunden, dass 134 neue Bäume im Lichtental gepflanzt werden können (mehr dazu in den Forderungen und der Bibliothek).</p>
-          <p>Wie soll das Supergrätzl Lichtental konkret aussehen? Im Herbst 2023 haben wir unsere Nachbar:innen eingeladen, gemeinsam mit uns dieses Supergrätzl zu planen. In je einem Workshop pro Gasse haben insgesamt 250 Personen mit ihren Ideen, Wünschen und Erfahrungen mitgemacht. Die Ergebnisse sind auf dieser Karte zu sehen. In dieser digitalen Karte haben wir die vielfältigen Ideen in Kategorien gebündelt. Die meterlangen Originalpläne auf Papier kannst du auch hier ansehen.</p>
+          <p>Wie soll das Supergrätzl Lichtental konkret aussehen? Im Herbst 2023 haben wir unsere Nachbar:innen eingeladen, gemeinsam mit uns dieses Supergrätzl zu planen. In je einem Workshop pro Gasse haben insgesamt 250 Personen mit ihren Ideen, Wünschen und Erfahrungen mitgemacht. Die Ergebnisse sind auf dieser Karte zu sehen. In dieser digitalen Karte haben wir die vielfältigen Ideen in Kategorien gebündelt.</p>
+          <p>{workshopPlansUrl
+            ? <a className="about-original-plans-link" href={workshopPlansUrl} target="_blank" rel="noopener noreferrer">Hier kannst du die Originalpläne der Workshops ansehen.</a>
+            : 'Hier kannst du die Originalpläne der Workshops ansehen.'}</p>
           <p>Diese Website dokumentiert unsere Arbeit für ein Grätzl, das den Herausforderungen der Zukunft gewachsen ist.</p>
           <Slideshow />
           <Demands />

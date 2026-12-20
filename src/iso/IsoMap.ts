@@ -8,9 +8,10 @@ import { markerUrl, QUOTE_COLOR, quoteMarkerUrl, UNICORN_BLUE, unicornMarkerUrl 
 import { getDemoDetail, kindText } from '../demoDetails'
 import { streetPlans, type StreetPlan } from '../streetPlans'
 import { planTiles } from '../planTiles'
-import { PARK_EXTENSION_ROUTE, trafficConcepts, type TrafficMode, type TrafficFlow } from '../traffic'
+import { PARK_EXTENSION_ROUTE, PEDESTRIAN_WIDTH, trafficConcepts, type TrafficMode, type TrafficFlow } from '../traffic'
 import { PLANNED_TREES } from './plannedTrees'
-import { GarageScene, type GarageInput, type GarageStage } from './garageScene'
+import { GarageScene, lowerLeftGarageFootprint, type GarageInput, type GarageStage } from './garageScene'
+import { WORKSHOP_POINT, createWorkshopTable, disposeWorkshopTable } from './workshopTable'
 import type { CategoryId, GeoJsonFeatureCollection, MapCategory, MapLayer } from '../types'
 
 type Ring = [number, number][]
@@ -290,7 +291,7 @@ function planRibbon(plan: StreetPlan, u0 = 0, u1 = 1) {
 const FLOW_PERIOD = 12
 
 /** Strip along a route, shifted sideways to its right-hand side; u runs in travel direction (one texture period = FLOW_PERIOD m). */
-function flowRibbon(route: [number, number][], width: number, shift: number, capped: boolean | [boolean, boolean] = false) {
+function flowRibbon(route: [number, number][], width: number, shift: number, capped: boolean | [boolean, boolean] = false, shadeAt?: (x: number, y: number) => number) {
   const [capStart, capEnd] = Array.isArray(capped) ? capped : [capped, capped]
   const points = route.map(([x, y]) => new THREE.Vector3(x, 1.0, -y))
   const lengths = [0]
@@ -309,6 +310,7 @@ function flowRibbon(route: [number, number][], width: number, shift: number, cap
   const positions: number[] = []
   const uvs: number[] = []
   const reveal: number[] = []
+  const shade: number[] = []
   const indices: number[] = []
   points.forEach((point, i) => {
     // mitred corners: the band keeps its full width round a bend (no notches)
@@ -323,6 +325,8 @@ function flowRibbon(route: [number, number][], width: number, shift: number, cap
     uvs.push(u, 0, u, 1)
     const along = lengths[i] / (lengths[lengths.length - 1] || 1)
     reveal.push(along, along)
+    const strength = shadeAt?.(route[i][0], route[i][1]) ?? 1
+    shade.push(strength, strength)
     if (i > 0) {
       const a = (i - 1) * 2
       indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
@@ -332,6 +336,7 @@ function flowRibbon(route: [number, number][], width: number, shift: number, cap
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geometry.setAttribute('reveal', new THREE.Float32BufferAttribute(reveal, 1))
+  geometry.setAttribute('shade', new THREE.Float32BufferAttribute(shade, 1))
   geometry.setIndex(indices)
   return geometry
 }
@@ -492,17 +497,18 @@ function flowTexture(color: string) {
   return texture
 }
 
-/** Cool air: a soft bluish tint with wavy white streaks. One texture period is 12 m of street and tiles seamlessly, so it can drift along the street. */
-function coolTexture() {
+/** Moving air for the summer comparison: blue for cooling, red for heat. */
+function temperatureTexture(tone: 'cool' | 'heat') {
   const canvas = document.createElement('canvas')
   canvas.width = 192
   canvas.height = 64
   const context = canvas.getContext('2d')!
   const gradient = context.createLinearGradient(0, 0, 0, 64)
-  gradient.addColorStop(0, 'rgba(70, 150, 235, 0)')
-  gradient.addColorStop(0.28, 'rgba(70, 150, 235, 0.3)')
-  gradient.addColorStop(0.72, 'rgba(70, 150, 235, 0.3)')
-  gradient.addColorStop(1, 'rgba(70, 150, 235, 0)')
+  const tint = tone === 'cool' ? '70, 150, 235' : '235, 78, 46'
+  gradient.addColorStop(0, `rgba(${tint}, 0)`)
+  gradient.addColorStop(0.28, `rgba(${tint}, 0.3)`)
+  gradient.addColorStop(0.72, `rgba(${tint}, 0.3)`)
+  gradient.addColorStop(1, `rgba(${tint}, 0)`)
   context.fillStyle = gradient
   context.fillRect(0, 0, 192, 64)
   // soft wisps of air: long, gentle curves that fade in and out and are blurred by stacking a few strokes (no hard bright lines)
@@ -511,9 +517,10 @@ function coolTexture() {
     for (const shift of [-192, 0, 192]) {
       const x = x0 + shift
       const gradient = context.createLinearGradient(x, 0, x + length, 0)
-      gradient.addColorStop(0, 'rgba(235, 246, 255, 0)')
-      gradient.addColorStop(0.5, `rgba(235, 246, 255, ${alpha})`)
-      gradient.addColorStop(1, 'rgba(235, 246, 255, 0)')
+      const streak = tone === 'cool' ? '235, 246, 255' : '255, 190, 100'
+      gradient.addColorStop(0, `rgba(${streak}, 0)`)
+      gradient.addColorStop(0.5, `rgba(${streak}, ${alpha})`)
+      gradient.addColorStop(1, `rgba(${streak}, 0)`)
       for (const [spread, strength] of [[3.2, 0.3], [2, 0.5], [1, 1]] as const) {
         context.beginPath()
         context.moveTo(x, y)
@@ -535,17 +542,17 @@ function coolTexture() {
   return texture
 }
 
-/** Soft ends for a ribbon: it fades in and out along its length, so cool air never has a hard edge */
-function fadesAtEnds(material: THREE.MeshBasicMaterial) {
+/** Soft ends for a ribbon: the moving tint fades into the street. */
+function fadesAtEnds(material: THREE.MeshBasicMaterial, endFade = 0.2) {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float reveal;\nvarying float vReveal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvReveal = reveal;')
+      .replace('#include <common>', '#include <common>\nattribute float reveal;\nattribute float shade;\nvarying float vReveal;\nvarying float vShade;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvReveal = reveal;\nvShade = shade;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vReveal;')
-      .replace('#include <dithering_fragment>', 'gl_FragColor.a *= smoothstep(0.0, 0.2, vReveal) * (1.0 - smoothstep(0.8, 1.0, vReveal));\n#include <dithering_fragment>')
+      .replace('#include <common>', '#include <common>\nvarying float vReveal;\nvarying float vShade;')
+      .replace('#include <dithering_fragment>', `gl_FragColor.a *= vShade * smoothstep(0.0, ${endFade}, vReveal) * (1.0 - smoothstep(${1 - endFade}, 1.0, vReveal));\n#include <dithering_fragment>`)
   }
-  material.customProgramCacheKey = () => 'fades-at-ends'
+  material.customProgramCacheKey = () => `fades-at-ends-${endFade}`
 }
 
 /** Where (distance along the route, distance sideways) a point lies relative to a polyline */
@@ -589,8 +596,6 @@ function routeBetween(route: [number, number][], from: number, to: number): [num
   return out
 }
 
-/** width of the green pedestrian zones (m), see buildPedestrianZones */
-const PEDESTRIAN_WIDTH = 9
 
 /**
  * If an area lies (mostly) on a pedestrian zone of the new concept, the same stretch of that green strip, so both line up
@@ -692,6 +697,7 @@ export class IsoMap {
   private readonly controlsUi: HTMLDivElement
   private readonly pins: Pin[] = []
   private readonly ideaSpotlightCache = new Map<'cinema' | 'meeting', { x: number; north: number } | null>()
+  private workshopTable: THREE.Group | null = null
   private readonly streetLabels: { element: HTMLSpanElement; name: string; a: THREE.Vector3; b: THREE.Vector3; mid: THREE.Vector3; width: number }[] = []
   private zoomTarget: { distance: number; anchor: THREE.Vector3 } | null = null
   private readonly clusterPool = new Map<string, HTMLButtonElement>()
@@ -748,6 +754,7 @@ export class IsoMap {
   private trafficFlowTexture: THREE.CanvasTexture | null = null
   /** traffic view: free pan and zoom from the start, no locked overview, no data picking */
   private freeView = false
+  private showIdeaLayersInFreeView = false
   private trafficReveal = { value: 2 }
   /** texture periods per second: the green Neu arrows run about 35 % slower than the red Bestand ones */
   private trafficSpeed = 0.9
@@ -766,12 +773,14 @@ export class IsoMap {
   private graetzlReady = false
   private trafficMode: TrafficMode | null = null
   private treeObjects: THREE.Group[] = []
-  private coolMeshes: THREE.Mesh[] = []
+  private temperatureMeshes: THREE.Mesh[] = []
   private garageInput: GarageInput | null = null
   private garageScene: GarageScene | null = null
-  /** street axes of the open data (x1, y1, x2, y2), to line the cool air up with the street next to a tree */
+  /** street axes of the open data (x1, y1, x2, y2), to line the moving air up with the street */
   private streetSegments: [number, number, number, number][] = []
-  private coolTexture: THREE.CanvasTexture | null = null
+  private heatStreetRoutes: [number, number][][] = []
+  private temperatureTexture: THREE.CanvasTexture | null = null
+  private temperatureMaterial: THREE.MeshBasicMaterial | null = null
   /** trees the map already has (x, z, crown radius): new trees keep clear of them */
   private standingTrees: { x: number; z: number; r: number }[] = []
   private standingMeshes: { meshes: THREE.InstancedMesh[]; matrices: THREE.Matrix4[][] } | null = null
@@ -875,6 +884,9 @@ export class IsoMap {
   setPlansVisible(visible: boolean) {
     this.plansWanted = visible
     this.planOverlayMeshes.forEach((mesh) => { mesh.visible = visible })
+    this.categoryGroups.forEach((group, categoryId) => {
+      group.visible = !visible && (!this.freeView || this.showIdeaLayersInFreeView) && this.visibleCategories.has(categoryId)
+    })
     if (!visible || this.plansRequested) return
     this.plansRequested = true
     Object.values(streetPlans).forEach((plan, index) => {
@@ -1254,7 +1266,8 @@ export class IsoMap {
   ideaSpotlightPoint(kind: 'cinema' | 'meeting') {
     if (this.ideaSpotlightCache.has(kind)) return this.ideaSpotlightCache.get(kind) ?? null
     const pin = kind === 'cinema'
-      ? this.pins.find((candidate) => /kino|kirchenwand|freiluftkino|open.air.kino/i.test(candidate.searchText))
+      ? this.pins.find((candidate) => /kirchenwand/i.test(candidate.searchText))
+        ?? this.pins.find((candidate) => /kino|freiluftkino|open.air.kino/i.test(candidate.searchText))
       : this.pins.filter((candidate) => candidate.layerId === 'seat')
         .sort((a, b) => (a.position.x - 8) ** 2 + (a.position.z - 5) ** 2 - (b.position.x - 8) ** 2 - (b.position.z - 5) ** 2)[0]
     const point = pin ? { x: pin.position.x, north: -pin.position.z } : null
@@ -1262,10 +1275,19 @@ export class IsoMap {
     return point
   }
 
-  setFreeView(on: boolean) {
+  setWorkshopTableVisible(visible: boolean) {
+    if (visible && !this.workshopTable) {
+      this.workshopTable = createWorkshopTable()
+      this.scene.add(this.workshopTable)
+    }
+    if (this.workshopTable) this.workshopTable.visible = visible
+  }
+
+  setFreeView(on: boolean, showIdeaLayers = false) {
     this.freeView = on
+    this.showIdeaLayersInFreeView = showIdeaLayers
     // traffic and trees show their own picture: the coloured areas and lines of the ideas step aside
-    this.categoryGroups.forEach((group, categoryId) => { group.visible = !on && this.visibleCategories.has(categoryId) })
+    this.categoryGroups.forEach((group, categoryId) => { group.visible = (!on || showIdeaLayers) && !this.plansWanted && this.visibleCategories.has(categoryId) })
     // unlock right away (the lock is recomputed with the next pin update, which could otherwise pull the camera back to the start view)
     if (on) this.locked = false
     this.pinsDirty = true
@@ -1279,32 +1301,45 @@ export class IsoMap {
     return { x: -95, y: 124, width: 135, height: 92 }
   }
 
-  /**
-   * Cool air where the new trees are: a bluish area with white streaks of air that drift along. At the Reznicekgasse it is one
-   * long band (a little wider than the trees, reaching well into the crossings), everywhere else a small patch per tree that
-   * lines up with the nearest street. All ends fade out softly.
-   */
-  setCoolZone(show: boolean) {
-    this.coolMeshes.forEach((mesh) => {
+  /** Heat and cooling use the same drifting street ribbons, so the two summer slides are directly comparable. */
+  setTemperatureZone(tone: 'cool' | 'heat' | null) {
+    this.temperatureMeshes.forEach((mesh) => {
       this.scene.remove(mesh)
       mesh.geometry.dispose()
     })
-    this.coolMeshes = []
-    if (this.coolTexture) {
-      this.coolTexture.dispose()
-      this.coolTexture = null
+    this.temperatureMeshes = []
+    if (this.temperatureMaterial) {
+      this.temperatureMaterial.dispose()
+      this.temperatureMaterial = null
     }
-    if (!show) return
-    const texture = coolTexture()
-    this.coolTexture = texture
-    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })
-    fadesAtEnds(material)
-    const addRibbon = (route: [number, number][], width: number) => {
-      const mesh = new THREE.Mesh(flowRibbon(route, width, 0), material)
+    if (this.temperatureTexture) {
+      this.temperatureTexture.dispose()
+      this.temperatureTexture = null
+    }
+    if (!tone) return
+    const texture = temperatureTexture(tone)
+    this.temperatureTexture = texture
+    const material = new THREE.MeshBasicMaterial({ map: texture, opacity: tone === 'heat' ? 0.6 : 1, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })
+    this.temperatureMaterial = material
+    fadesAtEnds(material, tone === 'heat' ? 0.04 : 0.2)
+    const addRibbon = (route: [number, number][], width: number, shadeAt?: (x: number, y: number) => number) => {
+      const mesh = new THREE.Mesh(flowRibbon(route, width, 0, false, shadeAt), material)
       mesh.position.y = -0.3
       mesh.renderOrder = 20
       this.scene.add(mesh)
-      this.coolMeshes.push(mesh)
+      this.temperatureMeshes.push(mesh)
+    }
+    if (tone === 'heat') {
+      const shadeNearTrees = (x: number, y: number) => {
+        let nearest = Infinity
+        for (const tree of this.standingTrees) {
+          const edge = Math.hypot(x - tree.x, y + tree.z) - tree.r
+          if (edge < nearest) nearest = edge
+        }
+        return 0.72 + 0.28 * THREE.MathUtils.clamp((nearest - 2) / 10, 0, 1)
+      }
+      this.heatStreetRoutes.forEach((route) => addRibbon(route, 10, shadeNearTrees))
+      return
     }
     const all = this.treeSpots()
     const atRez = all.filter((spot) => projectOnRoute(REZNICEK_ROUTE, spot.x, -spot.z).dist < 20)
@@ -1519,6 +1554,13 @@ export class IsoMap {
     })
   }
 
+  /** After a guided tour, keep the wider view open for exploration until the visitor zooms out again. */
+  flyToExploreView(view: IsoView, duration: number) {
+    this.areaDistance = view.distance
+    this.locked = false
+    return this.flyTo(view, duration)
+  }
+
   /** Start screen: the Grätzl looks like the rest of the city; it gets its houses and colours once you fly in */
   setGraetzlHighlighted(highlighted: boolean) {
     this.graetzlHighlighted = highlighted
@@ -1553,7 +1595,7 @@ export class IsoMap {
     let group = this.categoryGroups.get(category.id)
     if (!group) {
       group = new THREE.Group()
-      group.visible = visible
+      group.visible = visible && (!this.freeView || this.showIdeaLayersInFreeView) && !this.plansWanted
       this.categoryGroups.set(category.id, group)
       this.scene.add(group)
     }
@@ -1589,6 +1631,8 @@ export class IsoMap {
       if (layer.geometry === 'polygon' && (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon')) {
         const polys = (geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates) as [number, number][][][]
         for (const poly of polys) {
+          // The workshop export contains two Polygon features without any rings.
+          if (!poly[0] || poly[0].length < 3) continue
           const local = poly.map((ring) => ring.map(([lon, lat]) => {
             const point = lonLatToLocal(lon, lat)
             return [point.x, -point.z] as [number, number]
@@ -1603,7 +1647,7 @@ export class IsoMap {
             shapeGeometry = new THREE.ShapeGeometry(toShape(local))
             shapeGeometry.rotateX(-Math.PI / 2)
           }
-          // Keep the ArcGIS areas legible over the opaque green pedestrian zones.
+          // Keep the workshop areas legible over the opaque green pedestrian zones.
           shapeGeometry.translate(0, strip ? 0.1 : 1.1, 0)
           const mesh = new THREE.Mesh(shapeGeometry, makeMaterial(layer.id === 'stay' ? 0.58 : 0.52))
           mesh.renderOrder = 41
@@ -1691,7 +1735,7 @@ export class IsoMap {
     if (visible) this.visibleCategories.add(categoryId)
     else this.visibleCategories.delete(categoryId)
     const group = this.categoryGroups.get(categoryId)
-    if (group) group.visible = visible
+    if (group) group.visible = visible && (!this.freeView || this.showIdeaLayersInFreeView) && !this.plansWanted
     this.pinsDirty = true
   }
 
@@ -1742,8 +1786,8 @@ export class IsoMap {
 
   private addPin(layer: MapLayer, category: MapCategory, properties: Record<string, unknown>, position: THREE.Vector3) {
     // the one special place without a text of its own is the blue unicorn of the Lichtental: a blue unicorn icon and its own line
-    const unicorn = layer.id === 'unicorn' && !kindText(properties)
-    if (unicorn) properties = { ...properties, Art: 'Das ikonische blaue Einhorn im Lichtental' }
+    const unicorn = layer.id === 'unicorn'
+    if (unicorn && !kindText(properties)) properties = { ...properties, Art: 'Das ikonische blaue Einhorn im Lichtental' }
     const element = document.createElement('button')
     element.type = 'button'
     element.className = 'iso-pin'
@@ -2004,14 +2048,16 @@ export class IsoMap {
     const height = this.container.clientHeight
     const projected = new THREE.Vector3()
     // At the start view (and further out) only a handful of theme tooltips; the single places appear when you zoom in
-    const overview = !this.freeView && this.camera.position.distanceTo(this.controls.target) > this.distanceForZoom(startCamera.zoom) * 0.8
+    const startDistance = this.distanceForZoom(startCamera.zoom)
+    const overview = !this.freeView && this.camera.position.distanceTo(this.controls.target) > startDistance * 0.8
     this.pinLayer.classList.toggle('is-overview', overview)
-    // at the start view the map is locked: only the areas can be clicked; free moving starts once you are in an area
+    // At the start view, navigation begins through the visible theme buttons.
     this.locked = overview
     this.controls.enablePan = !overview
     this.controls.enableRotate = false
-    // touch: one finger moves the map, two fingers pinch-zoom (the mouse wheel is handled smoothly by us)
-    this.controls.enableZoom = true
+    // The start view stays fixed; pinch zoom becomes available once an area is open.
+    this.controls.enableZoom = !overview
+    this.controls.maxDistance = overview ? startDistance : 2200
     this.controlsUi.classList.toggle('is-locked', overview)
     if (this.inAreaView !== !overview) {
       this.inAreaView = !overview
@@ -2106,7 +2152,7 @@ export class IsoMap {
   }
 
   private zoomAt(clientX: number, clientY: number, factor: number) {
-    if (!this.controls.enabled || this.flight || this.path) return
+    if (!this.controls.enabled || this.locked || this.flight || this.path) return
     const current = this.zoomTarget?.distance ?? this.camera.position.distanceTo(this.controls.target)
     this.zoomTarget = {
       distance: THREE.MathUtils.clamp(current * factor, this.controls.minDistance, this.controls.maxDistance),
@@ -2207,6 +2253,8 @@ export class IsoMap {
       const radius = label.width / 2
       const visible = mid.z < 1 && mid.x > -40 && mid.x < width + 40 && mid.y > -20 && mid.y < height + 20
         && segment > label.width * 0.9
+        // the nearby Reznicekgasse label would sit directly on the workshop table
+        && !(this.workshopTable?.visible && label.name === 'Reznicekgasse' && Math.hypot(label.mid.x - WORKSHOP_POINT.x, -label.mid.z - WORKSHOP_POINT.north) < 40)
         // garages: no street name over the house in Reznicekgasse where the cars park
         && !(this.garageScene && this.garageInput?.garage.some((ring) => ring.some(([x, y]) => Math.hypot(x - label.mid.x, y + label.mid.z) < 45)))
         && !placed.some((other) => Math.hypot(other.x - mid.x, other.y - mid.y) < other.r + radius || (other.name === label.name && Math.hypot(other.x - mid.x, other.y - mid.y) < 320))
@@ -2246,10 +2294,7 @@ export class IsoMap {
     // a drag (pan / rotate) is not a click
     if (Math.hypot(event.clientX - this.pointerDown.x, event.clientY - this.pointerDown.y) > 5) return
     if (this.freeView) return
-    if (this.pinLayer.classList.contains('is-overview') && this.hoveredZone) {
-      this.hoveredZone.tip.click()
-      return
-    }
+    if (this.pinLayer.classList.contains('is-overview')) return
     // touch: the icons let touches through, so a tap on one arrives here
     for (const [element, action] of this.tapActions) {
       if (this.pinLayer.classList.contains('is-pins-hidden')) break
@@ -2275,9 +2320,8 @@ export class IsoMap {
     }
     if (this.pinLayer.classList.contains('is-overview')) {
       this.hideInfoTooltip()
-      const zone = this.zoneAt(this.groundPoint(event.clientX, event.clientY))
-      this.highlightZone(zone)
-      this.renderer.domElement.style.cursor = zone ? 'pointer' : ''
+      this.highlightZone(null)
+      this.renderer.domElement.style.cursor = ''
       return
     }
     const hit = this.pick(event)
@@ -2525,6 +2569,26 @@ export class IsoMap {
     this.focusBoundary = data.focus
     this.buildZones(data.zones ?? [])
     this.streetSegments = (data.streets ?? []).flatMap((street) => street.l.slice(1).map((point, i) => [street.l[i][0], street.l[i][1], point[0], point[1]] as [number, number, number, number]))
+    // Sample complete street axes inside the Grätzl so the heat moves evenly along roads, including stretches without planned trees.
+    this.heatStreetRoutes = []
+    for (const street of data.streets ?? []) {
+      let route: [number, number][] = []
+      const finish = () => {
+        if (route.length > 1) this.heatStreetRoutes.push(route)
+        route = []
+      }
+      for (let i = 1; i < street.l.length; i++) {
+        const [ax, ay] = street.l[i - 1], [bx, by] = street.l[i]
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 6))
+        for (let j = i === 1 ? 0 : 1; j <= steps; j++) {
+          const t = j / steps
+          const point: [number, number] = [ax + (bx - ax) * t, ay + (by - ay) * t]
+          if (inside(data.focus, point[0], point[1])) route.push(point)
+          else finish()
+        }
+      }
+      finish()
+    }
     this.garageInput = {
       focus: data.focus,
       streets: this.streetSegments,
@@ -2533,7 +2597,7 @@ export class IsoMap {
       // the Franz-Josefs-Bahnhof / Althan Quartier complex is one building group in the Stadt Wien data
       station: data.buildings.filter((building) => building.g === 50929).map((building) => building.p[0]),
       // WIPARK lists its Reznicekgasse garage at number 9, in the large block towards Althanstraße.
-      garage: data.buildings.filter((building) => building.g === 83210).map((building) => building.p[0]),
+      garage: lowerLeftGarageFootprint(data.buildings.filter((building) => building.g === 83210).map((building) => building.p[0])),
       garageRoofHeight: Math.max(0, ...data.buildings.filter((building) => building.g === 83210).map((building) => building.h * HEIGHT_SCALE)),
     }
     this.addStreetLabels(data.streets ?? [], data.focus)
@@ -2546,7 +2610,7 @@ export class IsoMap {
 
   // --- loop --------------------------------------------------------------------------------------
   private frame = (now: number) => {
-    if (this.coolTexture) this.coolTexture.offset.x = -((now / 1000) * 0.2) % 1
+    if (this.temperatureTexture) this.temperatureTexture.offset.x = -((now / 1000) * 0.2) % 1
     if (this.trafficFlowTexture) this.trafficFlowTexture.offset.x = -((now / 1000) * this.trafficSpeed) % 1
     if (this.trafficLeaving || this.trafficAnim || this.pedAnim || this.parkExtensionAnim !== null) this.stepTrafficTransition(now)
     if (this.path) {
@@ -2630,6 +2694,11 @@ export class IsoMap {
 
   dispose() {
     this.disposed = true
+    if (this.workshopTable) {
+      this.scene.remove(this.workshopTable)
+      disposeWorkshopTable(this.workshopTable)
+      this.workshopTable = null
+    }
     this.handleHoldEnd()
     this.container.removeEventListener('pointerdown', this.handleHoldDown)
     this.container.removeEventListener('pointermove', this.handleHoldMove)
@@ -2638,7 +2707,7 @@ export class IsoMap {
     this.container.removeEventListener('pointerleave', this.handleHoldEnd)
     this.container.removeEventListener('contextmenu', this.handleContextMenu)
     this.setTreesView(false)
-    this.setCoolZone(false)
+    this.setTemperatureZone(null)
     this.setGarageStage(null)
     this.setParkExtensionHighlighted(false)
     this.disposePlans()

@@ -1,25 +1,52 @@
 import { describe, expect, it } from 'vitest'
-import { categories, initialVisibleCategoryIds, mapLayers } from './layers'
+import { categories, initialVisibleCategoryIds, layerIdForFeature, mapLayers, mapSources } from './layers'
 
-describe('layer configuration', () => {
-  it('groups 19 unique layers into seven categories', () => {
-    expect(categories).toHaveLength(7)
-    expect(mapLayers).toHaveLength(19)
-    expect(new Set(mapLayers.map((layer) => layer.id)).size).toBe(19)
-    expect(mapLayers.every((layer) => categories.some((category) => category.id === layer.categoryId))).toBe(true)
+describe('workshop data layers', () => {
+  it('filters the source data by the six workshop topics', () => {
+    expect(categories.map((category) => category.label)).toEqual([
+      'Verkehr',
+      'Kultur, Spiel und Sport',
+      'Begrünung und Wasser',
+      'Sitzen',
+      'Infrastruktur',
+      'Zitate',
+    ])
+    const topicBySource: Record<string, string> = {
+      'green-points': 'green', 'green-polygons': 'green',
+      'infrastructure-points': 'infrastructure',
+      'culture-points': 'culture', 'culture-polygons': 'culture',
+      seats: 'seats',
+      'traffic-lines': 'traffic', 'traffic-polygons': 'traffic', 'traffic-points': 'traffic',
+      quotes: 'quotes',
+    }
+    expect(mapLayers.every((layer) => layer.categoryId === topicBySource[layer.sourceId])).toBe(true)
   })
 
-  it('shows every category from the start (the filter is gone, so nothing may stay hidden)', () => {
+  it('uses the ten GeoJSON files and gives each display layer a valid source and category', () => {
+    expect(mapSources).toHaveLength(10)
+    expect(new Set(mapSources.map((source) => source.url)).size).toBe(10)
+    expect(mapSources.every((source) => source.url.startsWith('/data/'))).toBe(true)
+    expect(new Set(mapLayers.map((layer) => layer.id)).size).toBe(mapLayers.length)
+    expect(mapLayers.every((layer) => mapSources.some((source) => source.id === layer.sourceId))).toBe(true)
+    expect(mapLayers.every((layer) => categories.some((category) => category.id === layer.categoryId))).toBe(true)
     expect([...initialVisibleCategoryIds]).toEqual(categories.map((category) => category.id))
   })
 
-  it('uses only the preferred source for duplicated themes', () => {
-    const preferred = ['stay', 'parking-space', 'parking-extension', 'loading', 'bike-parking']
-    expect(mapLayers.filter((layer) => preferred.includes(layer.id)).every((layer) => layer.url.includes('LITA_shapes'))).toBe(true)
+  it('keeps bicycle parking out of the car parking category', () => {
+    expect(layerIdForFeature('traffic-points', { Kategorie2: 'Parken', Kategorie3: 'Fahrrad' })).toBe('bike-parking')
+    expect(layerIdForFeature('traffic-points', { Kategorie2: 'Parken', Kategorie3: 'Behindertenparkplatz' })).toBe('parking-point')
+    expect(layerIdForFeature('traffic-polygons', { Kategorie2: 'Parken', Kategorie3: 'Ladezone' })).toBe('loading')
   })
 
-  it('assigns a fitting emoji to every point layer and category', () => {
+  it('separates culture, play, water, and quotes', () => {
+    expect(layerIdForFeature('culture-points', { Kategorie2: 'Einhorn' })).toBe('unicorn')
+    expect(layerIdForFeature('culture-points', { Kategorie2: 'Kultur' })).toBe('culture-place')
+    expect(layerIdForFeature('culture-points', { Kategorie2: null })).toBe('play-sport')
+    expect(layerIdForFeature('green-points', { Kategorie2: 'Wasser' })).toBe('drinking')
+    expect(layerIdForFeature('quotes', {})).toBe('quote')
+  })
+
+  it('has a fitting emoji for each point layer', () => {
     expect(mapLayers.filter((layer) => layer.geometry === 'point').every((layer) => Boolean(layer.emoji))).toBe(true)
-    expect(categories.every((category) => Boolean(category.emoji))).toBe(true)
   })
 })

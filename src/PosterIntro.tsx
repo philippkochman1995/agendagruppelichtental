@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IntroClouds } from './IntroClouds'
 
 interface PosterIntroProps {
@@ -6,6 +6,8 @@ interface PosterIntroProps {
   waiting: boolean
   leaving: boolean
 }
+
+export const INTRO_DESCRIPTION = 'Gemeinsam mit unseren Nachbar:innen haben wir ein Supergrätzl Lichtental geplant. Die Ergebnisse haben wir in vier Forderungen gebündelt.'
 
 export function PosterBackdrop() {
   return (
@@ -24,18 +26,21 @@ export function PosterStatement() {
 }
 
 export function PosterCopy() {
-  return <p id="intro-description" className="poster-copy">Die Agendagruppe Lichtental hat eine Vision: ein grünes, verkehrsberuhigtes Supergrätzl mit mehr Platz für Begegnung. Entdecke auf der Karte, welche Voraussetzungen die Gruppe geschaffen hat und welche Ideen der Nachbar:innen dadurch möglich werden.</p>
+  return <p id="intro-description" className="poster-copy">{INTRO_DESCRIPTION}</p>
 }
 
-export function PosterUnicorn() {
-  // On hover the unicorn opens its eye: the closed eye of the drawing is covered and an open one drawn on top
-  // (coordinates in the pixel space of intro-unicorn-danube.png, 1402 × 1122).
+export function PosterUnicorn({ ready }: { ready: boolean }) {
+  const [blinking, setBlinking] = useState(false)
+  // The drawing's closed eye is covered by an open eye once the map is ready.
+  // Coordinates use the pixel space of intro-unicorn-danube.png (1402 × 1122).
   return (
-    <div className="poster-unicorn-stage" aria-hidden="true">
+    <div className={`poster-unicorn-stage ${ready ? 'is-ready' : ''} ${blinking ? 'is-blinking' : ''}`} aria-hidden="true" onPointerEnter={(event) => {
+      if (ready && event.pointerType !== 'touch') setBlinking(true)
+    }}>
       <img className="poster-unicorn" src="intro-unicorn-danube.png" alt="" draggable={false} />
       <svg className="poster-unicorn-eye" viewBox="0 0 1402 1122" aria-hidden="true">
         <ellipse cx="987" cy="742" rx="96" ry="52" fill="#f7f2eb" />
-        <g className="poster-unicorn-eye-open">
+        <g className="poster-unicorn-eye-open" onAnimationEnd={() => setBlinking(false)}>
           <path d="M912 744Q984 668 1062 736Q988 806 912 744Z" fill="#fff" stroke="#033d1e" strokeWidth="22" strokeLinejoin="round" />
           <circle cx="1000" cy="738" r="28" fill="#033d1e" />
           <circle cx="1010" cy="728" r="8" fill="#fff" />
@@ -47,7 +52,7 @@ export function PosterUnicorn() {
 
 /**
  * The start button fills like a loading bar while the map loads behind it: smoothly towards the end while waiting,
- * then quickly to full once everything is there. Ready, it gives a small nudge now and then.
+ * then quickly to full once everything is there.
  */
 export function PosterButton({ onEnter, waiting, leaving }: PosterIntroProps) {
   const button = useRef<HTMLButtonElement>(null)
@@ -64,7 +69,6 @@ export function PosterButton({ onEnter, waiting, leaving }: PosterIntroProps) {
       progress = waiting ? progress + (0.94 - progress) * (1 - Math.exp(-dt / 2.4)) : Math.min(1, progress + dt * 2.2)
       element.style.setProperty('--load', progress.toFixed(4))
       if (waiting || progress < 1) frame = requestAnimationFrame(step)
-      else element.classList.add('is-ready')
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
@@ -83,7 +87,7 @@ export function PosterIntro(props: PosterIntroProps) {
         <PosterBrand />
         <PosterStatement />
         <div className="poster-story">
-          <PosterUnicorn />
+          <PosterUnicorn ready={!props.waiting} />
           <PosterCopy />
         </div>
       </div>

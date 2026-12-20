@@ -18,47 +18,31 @@ function drawGlyph(ctx: CanvasRenderingContext2D, id: CategoryId, color: string,
       ctx.moveTo(5, 20)
       ctx.quadraticCurveTo(11, 13, 18, 8)
       break
-    case 'active-mobility':
-      ctx.arc(5, 17, 3, 0, Math.PI * 2)
-      ctx.moveTo(22, 17)
-      ctx.arc(19, 17, 3, 0, Math.PI * 2)
-      ctx.moveTo(5, 17)
-      ctx.lineTo(9, 8)
-      ctx.lineTo(14, 17)
-      ctx.lineTo(5, 17)
-      ctx.moveTo(14, 17)
-      ctx.lineTo(19, 17)
-      ctx.lineTo(16, 8)
-      ctx.lineTo(19, 8)
-      ctx.moveTo(8, 8)
-      ctx.lineTo(11, 8)
+    case 'traffic':
+      ctx.moveTo(6, 3)
+      ctx.lineTo(6, 21)
+      ctx.moveTo(18, 3)
+      ctx.lineTo(18, 21)
+      ctx.moveTo(12, 4)
+      ctx.lineTo(12, 8)
+      ctx.moveTo(12, 11)
+      ctx.lineTo(12, 15)
+      ctx.moveTo(12, 18)
+      ctx.lineTo(12, 21)
       break
-    case 'leisure':
-      ctx.moveTo(4, 9)
-      ctx.lineTo(20, 9)
-      ctx.moveTo(4, 14)
-      ctx.lineTo(20, 14)
-      ctx.moveTo(6, 14)
+    case 'seats':
+      ctx.rect(5, 4, 14, 7)
+      ctx.moveTo(5, 7.5)
+      ctx.lineTo(19, 7.5)
+      ctx.rect(3, 13, 18, 3)
+      ctx.moveTo(6, 16)
       ctx.lineTo(5, 20)
-      ctx.moveTo(18, 14)
+      ctx.moveTo(18, 16)
       ctx.lineTo(19, 20)
-      ctx.moveTo(6, 6)
-      ctx.lineTo(6, 9)
-      ctx.moveTo(18, 6)
-      ctx.lineTo(18, 9)
-      break
-    case 'water-cleanliness':
-      ctx.moveTo(12, 3)
-      ctx.bezierCurveTo(9, 8, 5, 12, 5, 16)
-      ctx.arc(12, 16, 7, Math.PI, 0, true)
-      ctx.bezierCurveTo(19, 12, 15, 8, 12, 3)
-      break
-    case 'parking':
-      ctx.moveTo(7, 20)
-      ctx.lineTo(7, 4)
-      ctx.lineTo(14, 4)
-      ctx.bezierCurveTo(20, 4, 20, 12, 14, 12)
-      ctx.lineTo(7, 12)
+      ctx.moveTo(3, 10)
+      ctx.lineTo(3, 13)
+      ctx.moveTo(21, 10)
+      ctx.lineTo(21, 13)
       break
     case 'culture':
       for (let i = 0; i < 10; i++) {
@@ -71,7 +55,7 @@ function drawGlyph(ctx: CanvasRenderingContext2D, id: CategoryId, color: string,
       }
       ctx.closePath()
       break
-    case 'ground-floor':
+    case 'infrastructure':
       ctx.moveTo(4, 10)
       ctx.lineTo(6, 5)
       ctx.lineTo(18, 5)
@@ -84,6 +68,20 @@ function drawGlyph(ctx: CanvasRenderingContext2D, id: CategoryId, color: string,
       ctx.lineTo(10, 13)
       ctx.lineTo(15, 13)
       ctx.lineTo(15, 20)
+      break
+    case 'quotes':
+      ctx.moveTo(4, 5)
+      ctx.lineTo(20, 5)
+      ctx.lineTo(20, 17)
+      ctx.lineTo(11, 17)
+      ctx.lineTo(6, 21)
+      ctx.lineTo(6, 17)
+      ctx.lineTo(4, 17)
+      ctx.closePath()
+      ctx.moveTo(8, 10)
+      ctx.lineTo(16, 10)
+      ctx.moveTo(8, 13)
+      ctx.lineTo(14, 13)
   }
   ctx.stroke()
   ctx.restore()
