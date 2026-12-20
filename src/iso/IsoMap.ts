@@ -1465,7 +1465,12 @@ export class IsoMap {
   /** Same start view as the main map (north up, 40° pitch) */
   startView(): IsoView {
     const target = lonLatToLocal(...startCamera.center)
-    return { x: target.x, z: target.z, distance: this.distanceForZoom(startCamera.zoom), pitch: startCamera.pitch, bearing: startCamera.bearing }
+    const width = this.container.clientWidth
+    const height = this.container.clientHeight
+    const zoom = width <= 720
+      ? Math.min(startCamera.zoom, 15.35 + 0.5 * Math.log2(Math.min(width / 320, height / 568)))
+      : startCamera.zoom
+    return { x: target.x, z: target.z, distance: this.distanceForZoom(zoom), pitch: startCamera.pitch, bearing: startCamera.bearing }
   }
 
   /** Start of the intro: high above Vienna, the whole city in view */
@@ -2048,7 +2053,7 @@ export class IsoMap {
     const height = this.container.clientHeight
     const projected = new THREE.Vector3()
     // At the start view (and further out) only a handful of theme tooltips; the single places appear when you zoom in
-    const startDistance = this.distanceForZoom(startCamera.zoom)
+    const startDistance = this.startView().distance
     const overview = !this.freeView && this.camera.position.distanceTo(this.controls.target) > startDistance * 0.8
     this.pinLayer.classList.toggle('is-overview', overview)
     // At the start view, navigation begins through the visible theme buttons.
@@ -2644,9 +2649,9 @@ export class IsoMap {
     } else if (this.controls.enabled) {
       this.stepZoom()
       this.controls.update()
-      const limit = Math.min(this.distanceForZoom(startCamera.zoom) * 0.72, (this.areaDistance ?? Infinity) * 1.3)
+      const startDistance = this.startView().distance
+      const limit = Math.min(startDistance * 0.72, (this.areaDistance ?? Infinity) * 1.3)
       const distance = this.camera.position.distanceTo(this.controls.target)
-      const startDistance = this.distanceForZoom(startCamera.zoom)
       // the start view is fixed: if anything moved the camera away from it, glide back
       if (this.revealed && this.locked && distance < startDistance * 0.94) {
         this.locked = false

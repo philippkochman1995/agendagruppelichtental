@@ -1609,6 +1609,7 @@ button { color: inherit; }
   }
   .map-utility-controls .about-trigger svg,
   .map-utility-controls .legend-trigger .filter-icon { width: 22px; height: 22px; }
+  .map-utility-controls .legend-trigger .filter-icon { width: 20px; height: 20px; }
   .map-utility-controls .legend-trigger { order: -1; }
   .legend-hint { right: 12px; top: calc(62px + env(safe-area-inset-top)); }
   .legend-hint::before { right: 46px; }
