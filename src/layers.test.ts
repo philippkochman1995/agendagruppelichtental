@@ -25,7 +25,7 @@ describe('workshop data layers', () => {
   it('uses the ten GeoJSON files and gives each display layer a valid source and category', () => {
     expect(mapSources).toHaveLength(10)
     expect(new Set(mapSources.map((source) => source.url)).size).toBe(10)
-    expect(mapSources.every((source) => source.url.startsWith('/data/'))).toBe(true)
+    expect(mapSources.every((source) => source.url.startsWith(`${import.meta.env.BASE_URL}data/`))).toBe(true)
     expect(new Set(mapLayers.map((layer) => layer.id)).size).toBe(mapLayers.length)
     expect(mapLayers.every((layer) => mapSources.some((source) => source.id === layer.sourceId))).toBe(true)
     expect(mapLayers.every((layer) => categories.some((category) => category.id === layer.categoryId))).toBe(true)

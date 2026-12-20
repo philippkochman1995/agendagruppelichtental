@@ -2,7 +2,7 @@ import type { MapCategory, MapLayer } from './types'
 
 // Local snapshot of https://github.com/GeorgBuba/qgis_daten (16 December 2026).
 // Serving these files with the app keeps the map available if GitHub is slow or unreachable.
-const local = (file: string) => '/data/' + file + '.geojson'
+const local = (file: string) => `${import.meta.env.BASE_URL}data/${file}.geojson`
 
 export const mapSources = [
   { id: 'green-points', url: local('Begruenung_Wasser_Point') },
