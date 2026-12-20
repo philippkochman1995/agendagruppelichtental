@@ -308,8 +308,7 @@ function App() {
     if (appMode === 'ideas') {
       setAudioScene(ideaFocus === 'workshop' ? 'workshop' : ideaFocus === 'cinema' ? 'cinema' : isAreaView || isZoneFocused || ideaFocus === 'plans' ? 'ideas-map' : 'overview')
     } else if (appMode === 'traffic') {
-      const step = tourStep !== null ? tourSteps[tourStep] : null
-      setAudioScene(step?.parkExtension ? 'traffic-quiet' : traffic === 'bestand' ? 'traffic-busy' : 'overview')
+      setAudioScene(traffic === 'bestand' ? 'traffic-busy' : 'overview')
     } else if (appMode === 'trees') {
       setAudioScene(treesView === 'neu' ? 'park' : 'overview')
     } else {

@@ -36,7 +36,7 @@ export const tourSteps: TourStep[] = [
     pedestrians: false,
   },
   {
-    concept: 'bestand',
+    concept: 'neu',
     title: 'Bereits umgesetzt: Parkerweiterung',
     text: 'Die Durchfahrt durch das Grätzl ist nicht vorgesehen. Durch unsere Initiative wurde ein Teil der Lichtentaler Gasse zur Parkerweiterung. Dadurch wurde eine Durchzugsstraße im Grätzl unterbrochen.',
     focus: 'parkExtension',
