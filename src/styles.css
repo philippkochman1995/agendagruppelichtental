@@ -1590,32 +1590,32 @@ button { color: inherit; }
 .idea-workshop-chat span:nth-child(n+3)::after { top: -10px; bottom: auto; clip-path: polygon(100% 100%, 0 100%, 100% 0); }
 @keyframes workshop-message-in { from { opacity: 0; transform: translateY(9px) scale(.95); } to { opacity: 1; transform: none; } }
 @media (max-width: 720px) {
-  .map-top { top: calc(12px + env(safe-area-inset-top)); }
+  .overview-back { top: calc(12px + env(safe-area-inset-top)); left: 12px; width: 32px; height: 32px; min-height: 32px; padding: 0; justify-content: center; }
+  .overview-back svg { width: 22px; height: 22px; }
+  .overview-back span, .map-utility-controls span { display: none; }
+  .map-top { top: calc(12px + env(safe-area-inset-top)); left: 50%; gap: 5px; }
+  .map-top .tour-info { width: 32px; height: 32px; font-size: 19px; }
+  .map-top .seg-sm .seg-option { min-width: 0; padding: 0 7px; font-size: 11px; }
   .map-utility-controls {
     top: calc(12px + env(safe-area-inset-top)); right: 12px; width: auto;
-    flex-direction: column; align-items: flex-end; gap: 8px; padding: 0;
+    flex-direction: row; align-items: center; gap: 6px; padding: 0;
     border: 0; border-radius: 0; background: none; box-shadow: none;
   }
   .map-stage .map-utility-controls .about-trigger,
   .map-stage .map-utility-controls .legend-trigger {
-    width: auto; height: 32px; min-height: 32px; padding: 0 12px; justify-content: center;
+    width: 32px; height: 32px; min-height: 32px; padding: 0; justify-content: center;
     border: 1px solid rgba(20, 82, 59, .13); border-radius: 999px;
     background: rgba(255, 250, 241, .96); box-shadow: 0 4px 16px rgba(0, 40, 28, .16);
   }
-  .map-utility-controls .legend-trigger { order: 0; }
-  .legend-hint { right: 12px; top: calc(94px + env(safe-area-inset-top)); }
+  .map-utility-controls .about-trigger svg,
+  .map-utility-controls .legend-trigger .filter-icon { width: 22px; height: 22px; }
+  .map-utility-controls .legend-trigger { order: -1; }
+  .legend-hint { right: 12px; top: calc(62px + env(safe-area-inset-top)); }
   .legend-hint::before { right: 46px; }
   .idea-cinema-photo { width: clamp(160px, 45vw, 210px); }
 }
-@media (max-width: 480px) {
-  .map-top { left: calc(50% + 16px); }
-  .map-stage:has(.map-top) .map-utility-controls { top: calc(56px + env(safe-area-inset-top)); }
-  .map-stage:has(.map-top) .legend-hint { top: calc(138px + env(safe-area-inset-top)); }
-}
 @media (max-width: 360px) {
-  .map-top { left: 50%; top: calc(56px + env(safe-area-inset-top)); }
-  .map-stage:has(.map-top) .map-utility-controls { top: calc(100px + env(safe-area-inset-top)); }
-  .map-stage:has(.map-top) .legend-hint { top: calc(182px + env(safe-area-inset-top)); }
+  .map-top .seg-sm .seg-option { padding: 0 6px; font-size: 10px; }
 }
 @media (max-width: 900px) { .idea-workshop-chat { width: min(300px, calc(100vw - 20px)); } }
 @media (prefers-reduced-motion: reduce) { .idea-workshop-chat span { animation: none; } }
@@ -1638,14 +1638,7 @@ button { color: inherit; }
 .tour-card.is-plans-guide-card .tour-actions .tour-back { padding: 0; }
 @keyframes plans-tooltip-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (max-width: 720px) {
-  .tour-card.is-plans-guide-card { top: calc(96px + env(safe-area-inset-top)); }
-  .tour-card.is-plans-guide-card::before { display: none; }
-}
-@media (max-width: 480px) {
-  .tour-card.is-plans-guide-card { top: calc(140px + env(safe-area-inset-top)); }
-}
-@media (max-width: 360px) {
-  .tour-card.is-plans-guide-card { top: calc(184px + env(safe-area-inset-top)); }
+  .tour-card.is-plans-guide-card { top: calc(62px + env(safe-area-inset-top)); }
 }
 @media (prefers-reduced-motion: reduce) { .tour-card.is-plans-guide-card { animation: none; } }
 

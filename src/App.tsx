@@ -933,7 +933,7 @@ function App() {
         </>}
 
         <button className={`overview-back ${showOverviewBack ? 'is-visible' : ''}`} type="button" aria-label="Zurück zur Startansicht" onClick={() => { if (appMode === 'ideas') { playAreaZoom('out'); returnToOverview() } else chooseAppMode('ideas', false) }} inert={introOpen || !showOverviewBack}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5 4 10l5 5" /><path d="M4 10h10a6 6 0 0 1 0 12" /></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 4 3 11l7 7" /><path d="M3 11h10a8 8 0 0 1 8 8" /></svg>
           <span>Zurück</span>
         </button>
 
@@ -1008,7 +1008,7 @@ function App() {
             </button>
             {uiVisible && appMode === 'ideas' && (isAreaView || isZoneFocused || ideaFocus === 'plans') && (
               <button className="legend-trigger" type="button" aria-label="Filter öffnen" aria-expanded={legendOpen} aria-controls="legend-panel" onClick={() => { setLegendHintDone(true); setLegendOpen(true) }}>
-                <svg className="filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+                <svg className="filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18M6 12h12M9 20h6" /></svg>
                 <span>Filter</span>
               </button>
             )}
