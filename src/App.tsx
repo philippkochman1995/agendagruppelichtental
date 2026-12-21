@@ -932,7 +932,7 @@ function App() {
           {ideaSpotlight === 'workshop' ? <div className="idea-workshop-chat" role="group" aria-label="Ideen aus dem Workshop in der Reznicekgasse"><span>Könnten wir hier Bäume pflanzen?</span><span>Ich wünsche mir Platz zum Spielen.</span><span>Eine Tanzfläche wäre schön!</span><span>Und Bänke zum Zusammensitzen.</span></div>
             : <>
               <figure className="idea-cinema-photo">
-                <img src={`${import.meta.env.BASE_URL}about/kino-kirchenwand.png`} alt="Nachbarinnen und Nachbarn sehen gemeinsam einen Film an der Kirchenwand" />
+                <img src={`${import.meta.env.BASE_URL}about/kino-kirchenwand.webp`} alt="Nachbarinnen und Nachbarn sehen gemeinsam einen Film an der Kirchenwand" />
                 <figcaption>Kino an der Kirchenwand</figcaption>
               </figure>
               <div className="idea-spotlight-marker" role="img" aria-label="Ort des Kinoabends"><img src={markerUrl(categories.find((category) => category.id === 'culture')!)} alt="" /></div>
