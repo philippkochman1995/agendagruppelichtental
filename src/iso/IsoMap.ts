@@ -10,7 +10,7 @@ import { streetPlans, type StreetPlan } from '../streetPlans'
 import { planTiles } from '../planTiles'
 import { PARK_EXTENSION_ROUTE, PEDESTRIAN_WIDTH, trafficConcepts, type TrafficMode, type TrafficFlow } from '../traffic'
 import { PLANNED_TREES } from './plannedTrees'
-import { GarageScene, lowerLeftGarageFootprint, type GarageInput, type GarageStage } from './garageScene'
+import { GarageScene, lowerLeftGarageFootprint, reznicekGarageMarker, type GarageInput, type GarageStage } from './garageScene'
 import { WORKSHOP_POINT, createWorkshopTable, disposeWorkshopTable } from './workshopTable'
 import type { CategoryId, GeoJsonFeatureCollection, MapCategory, MapLayer } from '../types'
 
@@ -1719,6 +1719,11 @@ export class IsoMap {
   /** Rectangle the camera should frame for a garage stage (close: the tighter view at the Bahnhof while the cars arrive) */
   garageFocus(stage: GarageStage, close = false) {
     return this.ensureGarageScene()?.focus(stage, close)
+  }
+
+  garageMarkerPoint() {
+    const [x, north] = reznicekGarageMarker(this.garageInput?.garage ?? [])
+    return { x, north }
   }
 
   private ensureGarageScene() {

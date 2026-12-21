@@ -20,7 +20,6 @@ import { featureId } from './featureId'
 import { toWgs84 } from './workshopGeoJson'
 import { gsap } from 'gsap'
 import { IsoMap, lonLatToLocal, type IsoFeature } from './iso/IsoMap'
-import { JAM_CENTRE } from './iso/garageScene'
 import { WORKSHOP_POINT } from './iso/workshopTable'
 import {
   createCinemaAmbient,
@@ -53,9 +52,10 @@ function positionThemeChoices(iso: IsoMap | null, choices: HTMLDivElement | null
   const width = stage.clientWidth
   const height = stage.clientHeight
   const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+  const garageMarker = iso.garageMarkerPoint()
   const points = [
     { key: 'traffic', point: iso.projectGroundPoint(trafficArrowPoint.x, trafficArrowPoint.north), dx: 0, dy: 0 },
-    { key: 'garages', point: iso.projectGroundPoint(JAM_CENTRE[0], JAM_CENTRE[1]), dx: 30, dy: -40 },
+    { key: 'garages', point: iso.projectGroundPoint(garageMarker.x, garageMarker.north), dx: 0, dy: 0 },
     { key: 'trees', point: iso.projectGroundPoint(parkArrowPoint.x, parkArrowPoint.north), dx: -42, dy: 35 },
     { key: 'ideas', point: iso.projectGroundPoint(parkArrowPoint.x, parkArrowPoint.north), dx: 118, dy: width <= 720 ? 55 : 119 },
   ] as const
@@ -69,8 +69,8 @@ function positionThemeChoices(iso: IsoMap | null, choices: HTMLDivElement | null
     const halfWidth = button.offsetWidth / 2
     const halfHeight = button.offsetHeight / 2
     // The traffic label is placed from its arrow tip so the tip lands on the street axis.
-    const x = clamp(key === 'traffic' ? point.x + halfWidth - 8 : point.x + dx, halfWidth + 12, width - halfWidth - 12)
-    const y = clamp(key === 'traffic' ? point.y - halfHeight - 12 : point.y + dy, halfHeight + 78, height - halfHeight - 80)
+    const x = clamp(key === 'traffic' ? point.x + halfWidth - 8 : key === 'garages' ? point.x + halfWidth - 16 : point.x + dx, halfWidth + 12, width - halfWidth - 12)
+    const y = clamp(key === 'traffic' || key === 'garages' ? point.y - halfHeight - 12 : point.y + dy, halfHeight + 78, height - halfHeight - 80)
     button.style.left = `${x}px`
     button.style.top = `${y}px`
   }

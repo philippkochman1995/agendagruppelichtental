@@ -1261,7 +1261,7 @@ button { color: inherit; }
 .map-theme-choice::after { bottom: -9px; width: 14px; height: 11px; }
 .map-theme-choice.is-traffic { --pointer-left: 8px; }
 .map-theme-choice.is-garages { --pointer-left: 16px; }
-.map-theme-choice.is-ideas { --pointer-left: calc(100% - 36px); }
+.map-theme-choice.is-ideas { --pointer-left: 50%; }
 .map-theme-choice:hover, .map-theme-choice:focus-visible { background: #fff4d6; box-shadow: 0 6px 18px rgba(31, 31, 29, .24), 0 0 0 2px #ffc24a; transform: translate(-50%, calc(-50% - 4px)); }
 .map-theme-choice.is-traffic:hover, .map-theme-choice.is-traffic:focus-visible { transform: translate(-50%, -50%); }
 .map-theme-choice:focus-visible { outline: 2px solid #14523b; outline-offset: 4px; }

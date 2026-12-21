@@ -57,6 +57,13 @@ export interface GarageInput {
 
 /** Fallback centre for the Reznicekgasse garage animation, in local metres. */
 const GARAGE: [number, number] = [-5, 185]
+/** Same map point used by the Reznicekgasse garage symbol in the animation. */
+export function reznicekGarageMarker(garage: Ring[]): [number, number] {
+  const main = largest(garage)
+  const centre = main ? ringCentre(main) : GARAGE
+  const top = garage.length ? Math.max(...garage.flatMap((ring) => ring.map((point) => point[1]))) : GARAGE[1]
+  return [centre[0], top - 3]
+}
 /** Car-sharing spots, laid onto the nearest street: Fechtergasse (the tour looks there), Reznicekgasse just before the Badgasse
  * (clear of the dance floor and the pond the neighbours drew further west), Wiesengasse a little south of the Reznicekgasse
  * (further apart from the second one). Not at the park by the church: the Lichtentaler Gasse there becomes a pedestrian zone. */
@@ -534,8 +541,8 @@ export class GarageScene {
 
     // --- 2 Garage Reznicekgasse: the house in the same blue, the cars park inside
     this.addFootprint('garage', garage, this.input.garageRoofHeight + 0.8)
-    const garageTop = garage.length ? Math.max(...garage.flatMap((ring) => ring.map((p) => p[1]))) : GARAGE[1]
-    this.addMark('garage', 'parking', 'Garage nutzen', garageCentre[0], garageTop - 3, this.input.garageRoofHeight + 4)
+    const [garageMarkX, garageMarkY] = reznicekGarageMarker(garage)
+    this.addMark('garage', 'parking', 'Garage nutzen', garageMarkX, garageMarkY, this.input.garageRoofHeight + 4)
 
     // --- 3 Car sharing: three cars on marked spots
     const padGeometry = this.keep(new THREE.PlaneGeometry(6.4, 3))
