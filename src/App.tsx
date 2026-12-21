@@ -57,7 +57,7 @@ function positionThemeChoices(iso: IsoMap | null, choices: HTMLDivElement | null
     { key: 'traffic', point: iso.projectGroundPoint(trafficArrowPoint.x, trafficArrowPoint.north), dx: 0, dy: 0 },
     { key: 'garages', point: iso.projectGroundPoint(JAM_CENTRE[0], JAM_CENTRE[1]), dx: 30, dy: -40 },
     { key: 'trees', point: iso.projectGroundPoint(parkArrowPoint.x, parkArrowPoint.north), dx: -42, dy: 35 },
-    { key: 'ideas', point: iso.projectGroundPoint(parkArrowPoint.x, parkArrowPoint.north), dx: 118, dy: 119 },
+    { key: 'ideas', point: iso.projectGroundPoint(parkArrowPoint.x, parkArrowPoint.north), dx: 118, dy: width <= 720 ? 55 : 119 },
   ] as const
   const trafficButton = choices.querySelector<HTMLButtonElement>('.map-theme-choice.is-traffic')
   const layoutStamp = [width, height, trafficButton?.offsetWidth, trafficButton?.offsetHeight, ...points.flatMap(({ point, dx, dy }) => [Math.round(point.x), Math.round(point.y), dx, dy])].join(':')
@@ -123,6 +123,7 @@ function App() {
   const [hintLeaving, setHintLeaving] = useState(false)
   const [tourStep, setTourStep] = useState<number | null>(null)
   const [ideaStep, setIdeaStep] = useState<number | null>(null)
+  const [ideaTourCompleted, setIdeaTourCompleted] = useState(false)
   const ideaFocus = ideaStep === null ? null : ideasSteps[ideaStep]?.focus ?? null
   const [tourInsets, setTourInsets] = useState<TourInsets | null>(null)
   const [cardLeft, setCardLeft] = useState<number | null>(null)
@@ -190,6 +191,7 @@ function App() {
     runtime.ambient?.stop()
     runtime.ambient = mode === 'park' ? createParkAmbient(runtime)
       : mode === 'ideas-map' ? createParkAmbient(runtime, false)
+      : mode === 'ideas-finished' ? createOverviewAmbient(runtime, 0.8)
       : mode === 'workshop' ? createWorkshopAmbient(runtime)
       : mode === 'cinema' ? createCinemaAmbient(runtime)
       : mode === 'traffic-busy' ? createTrafficAmbient(runtime, 'busy')
@@ -211,17 +213,17 @@ function App() {
   /** zoom into an area: a rising sweep; back to the start view: a click and a falling sweep */
   const playAreaZoom = useCallback((direction: 'in' | 'out') => {
     if (!audioEnabled) return
-    void startAmbient(direction === 'in' ? 'ideas-map' : 'overview').then((runtime) => {
+    void startAmbient(direction === 'in' ? ideaTourCompleted ? 'ideas-finished' : 'ideas-map' : 'overview').then((runtime) => {
       if (direction === 'out') playModalClickSound(runtime)
       playZoomSound(runtime, direction, direction === 'out' ? 0.07 : 0)
     })
-  }, [audioEnabled, startAmbient])
+  }, [audioEnabled, ideaTourCompleted, startAmbient])
 
   const playModalClick = useCallback(() => {
     if (!audioEnabled) return
     const ideasMap = appMode === 'ideas' && (isAreaView || isZoneFocused || ideaFocus === 'plans')
-    void startAmbient(ideasMap ? 'ideas-map' : 'overview').then(playModalClickSound)
-  }, [audioEnabled, startAmbient, appMode, isAreaView, isZoneFocused, ideaFocus])
+    void startAmbient(ideasMap ? ideaTourCompleted && ideaStep === null ? 'ideas-finished' : 'ideas-map' : 'overview').then(playModalClickSound)
+  }, [audioEnabled, startAmbient, appMode, isAreaView, isZoneFocused, ideaFocus, ideaStep, ideaTourCompleted])
 
   const playMenuClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
     const target = event.target
@@ -306,7 +308,7 @@ function App() {
   useEffect(() => {
     if (!uiVisible || introOpen) return
     if (appMode === 'ideas') {
-      setAudioScene(ideaFocus === 'workshop' ? 'workshop' : ideaFocus === 'cinema' ? 'cinema' : isAreaView || isZoneFocused || ideaFocus === 'plans' ? 'ideas-map' : 'overview')
+      setAudioScene(ideaFocus === 'workshop' ? 'workshop' : ideaFocus === 'cinema' ? 'cinema' : ideaTourCompleted && ideaStep === null ? 'ideas-finished' : isAreaView || isZoneFocused || ideaFocus === 'plans' ? 'ideas-map' : 'overview')
     } else if (appMode === 'traffic') {
       setAudioScene(traffic === 'bestand' ? 'traffic-busy' : 'overview')
     } else if (appMode === 'trees') {
@@ -315,7 +317,7 @@ function App() {
       const today = garageStep !== null ? garageSteps[garageStep].stage === 'start' : garageView === 'bestand'
       setAudioScene(today ? 'overview' : 'traffic-calm')
     }
-  }, [appMode, ideaFocus, traffic, tourStep, treesView, garageStep, garageView, isAreaView, isZoneFocused, uiVisible, introOpen, setAudioScene])
+  }, [appMode, ideaFocus, ideaStep, ideaTourCompleted, traffic, tourStep, treesView, garageStep, garageView, isAreaView, isZoneFocused, uiVisible, introOpen, setAudioScene])
 
   const toggleAudio = useCallback(() => {
     if (audioEnabled) {
@@ -493,6 +495,7 @@ function App() {
   }, [])
 
   const finishIdeaTour = useCallback(() => {
+    setIdeaTourCompleted(true)
     closeIdeaTour()
     const iso = isoRef.current
     if (!iso) return
@@ -501,6 +504,7 @@ function App() {
   }, [closeIdeaTour])
 
   const startIdeaTour = useCallback(() => {
+    setIdeaTourCompleted(false)
     setIdeaStep(0)
     setLegendHintDone(false)
     setCardLeft(null)
@@ -613,7 +617,10 @@ function App() {
     const streetCentred = appMode === 'garages' && garageStep !== null && garageSteps[garageStep].stage === 'start'
       && !!tourInsets?.sideWidth && window.innerWidth - 24 - tourInsets.sideWidth > window.innerWidth / 2 + 90
     const beside = cardOpen && tourInsets?.sideWidth && !streetCentred ? { width: tourInsets.sideWidth, gap: 28 } : undefined
-    const insets = cardOpen ? { left: 8, right: 8, bottom: tourInsets?.bottom } : {}
+    const wholeGraetzl = appMode === 'traffic' && (!focus || tourSteps[tourStep ?? 0]?.focus === 'all')
+    const insets = wholeGraetzl
+      ? { top: window.innerWidth > 720 ? 88 : 92, bottom: (tourInsets?.bottom ?? (window.innerWidth > 720 ? 16 : 64)) + (window.innerWidth > 720 ? 72 : 24), left: 20, right: 20 }
+      : cardOpen ? { left: 8, right: 8, bottom: tourInsets?.bottom } : {}
     const view = iso.trafficView(focus, insets, beside)
     setCardLeft(view.cardLeft ?? null)
     const travelling = appMode === 'garages' && garageStep !== null && garageStep > 0
@@ -959,6 +966,7 @@ function App() {
             ideaStep={ideaStep}
             onIdeaStep={setIdeaStep}
             onIdeaFinish={finishIdeaTour}
+            onIdeaClose={closeIdeaTour}
             onIdeaSkip={finishIdeaTour}
             traffic={traffic}
             onTraffic={chooseTraffic}

@@ -1,5 +1,5 @@
 /** Ambience for the overview, park, workshop and traffic chapters. */
-export type AudioMode = 'overview' | 'park' | 'ideas-map' | 'workshop' | 'cinema' | 'traffic-busy' | 'traffic-calm' | 'traffic-quiet'
+export type AudioMode = 'overview' | 'park' | 'ideas-map' | 'ideas-finished' | 'workshop' | 'cinema' | 'traffic-busy' | 'traffic-calm' | 'traffic-quiet'
 
 interface AmbientHandle {
   stop: () => void
@@ -74,7 +74,7 @@ function overviewBuffer(context: AudioContext) {
 }
 
 /** A field recording of a city park with voices, footsteps, birds and distant traffic. */
-export function createOverviewAmbient(runtime: AudioRuntime): AmbientHandle {
+export function createOverviewAmbient(runtime: AudioRuntime, volume = 1): AmbientHandle {
   const { context, master } = runtime
   const group = context.createGain()
   group.gain.value = 0.001
@@ -93,7 +93,7 @@ export function createOverviewAmbient(runtime: AudioRuntime): AmbientHandle {
     source.loop = true
     source.connect(recordingGain)
     source.start()
-    group.gain.setTargetAtTime(0.58, context.currentTime, 0.35)
+    group.gain.setTargetAtTime(0.58 * volume, context.currentTime, 0.35)
   }).catch(() => {
     if (!stopped) {
       recordingGain.disconnect()

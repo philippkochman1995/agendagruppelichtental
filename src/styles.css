@@ -1134,7 +1134,7 @@ button { color: inherit; }
   }
   .tour-actions { flex-direction: row; justify-content: flex-end; gap: 10px; }
   /* wide screens: bigger card, bigger type */
-  .tour-card { font-size: 16px; line-height: 1.55; gap: 16px; }
+  .tour-card { font-size: 16px; line-height: 1.4; gap: 16px; }
   .tour-card strong { margin-bottom: 4px; font-size: 18px; }
   .tour-actions button { padding: 10px 16px; font-size: 15px; }
   .tour-count { font-size: 12px; }
@@ -1148,6 +1148,12 @@ button { color: inherit; }
 .tour-card.is-ideas .tour-next { background: #14523b; }
 /* A drawn back arrow sits inside the far left of every coloured tour card. */
 .tour-card { flex-direction: column; align-items: stretch; }
+.tour-close { display: none; }
+@media (max-width: 720px) {
+  .tour-card { max-height: 75dvh; overflow-y: auto; overscroll-behavior: contain; line-height: 1.4; }
+  .tour-card.is-expanded { top: 0; height: 100dvh; max-height: 100dvh; border-radius: 0; padding-top: max(12px, env(safe-area-inset-top)); }
+  .tour-close { display: grid; place-items: center; position: sticky; top: 0; z-index: 1; align-self: flex-end; flex: 0 0 32px; width: 32px; height: 32px; margin: -4px -8px -6px 0; border-radius: 50%; background: inherit; font-size: 27px; }
+}
 .tour-actions { width: 100%; flex-direction: row; align-items: center; justify-content: flex-end; gap: 10px; }
 .tour-actions .tour-back {
   display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px;
@@ -1490,7 +1496,7 @@ button { color: inherit; }
 .legend-panel .category-row,
 .legend-panel .category-row.is-active {
   display: grid; grid-template-columns: 28px minmax(0, 1fr) 34px; gap: 7px; align-items: center;
-  min-height: 43px; padding: 5px 0; border: 0; border-radius: 0; background: none;
+  min-height: 36px; padding: 2px 0; border: 0; border-radius: 0; background: none;
 }
 .legend-panel .category-row:hover { background: none; }
 .legend-panel .category-swatch,

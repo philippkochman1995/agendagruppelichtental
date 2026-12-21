@@ -95,7 +95,7 @@ export interface TourInsets { sideWidth?: number; bottom?: number }
  * Verkehr, Bäume and Garagen each have a quiet switch at the top centre (Aktuell | Supergrätzl) and a short guided
  * tour (Weiter) in a card: at the side next to the Grätzl on wide screens, above the main switch on phones.
  */
-export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, onIdeaStep, onIdeaFinish, onIdeaSkip, traffic, onTraffic, tourStep, onTourStep, onTourClose, onTourSkip, onTourInsets, cardLeft, treeStep, onTreeStep, onTreeClose, onTreeSkip, treesView, onTreesView, garageStep, onGarageStep, onGarageClose, onGarageSkip, garageView, onGarageView, cardWaiting = false }: {
+export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, onIdeaStep, onIdeaFinish, onIdeaClose, onIdeaSkip, traffic, onTraffic, tourStep, onTourStep, onTourClose, onTourSkip, onTourInsets, cardLeft, treeStep, onTreeStep, onTreeClose, onTreeSkip, treesView, onTreesView, garageStep, onGarageStep, onGarageClose, onGarageSkip, garageView, onGarageView, cardWaiting = false }: {
   mode: AppMode
   selectedMode: AppMode | null
   onMode: (mode: AppMode) => void
@@ -103,6 +103,7 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
   ideaStep: number | null
   onIdeaStep: (step: number) => void
   onIdeaFinish: () => void
+  onIdeaClose: () => void
   onIdeaSkip: () => void
   traffic: TrafficMode
   onTraffic: (mode: TrafficMode) => void
@@ -129,6 +130,9 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
   cardWaiting?: boolean
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
+  const collapsedHeightRef = useRef(0)
+  const touchStartY = useRef(0)
+  const [sheetExpanded, setSheetExpanded] = useState(false)
   const [completedTours, setCompletedTours] = useState<Set<AppMode>>(() => new Set())
   const finishTour = (tourMode: AppMode) => {
     setCompletedTours((current) => new Set(current).add(tourMode))
@@ -167,6 +171,9 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
     }
   }
   const cardOpen = card !== null
+  const cardKey = card?.key
+  useEffect(() => { setSheetExpanded(false); collapsedHeightRef.current = 0 }, [cardKey])
+  const closeCard = mode === 'ideas' ? onIdeaClose : mode === 'traffic' ? onTourClose : mode === 'trees' ? onTreeClose : onGarageClose
   const shownGarageView: GarageView = garageStep === null ? garageView : garageSteps[garageStep].stage === 'start' ? 'bestand' : 'neu'
 
   // tell the map how much room the card takes, so the Grätzl is fitted into the rest
@@ -175,14 +182,15 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
     if (!element || !cardOpen) { onTourInsets(null); return }
     const report = () => {
       const rect = element.getBoundingClientRect()
-      onTourInsets(window.innerWidth > 720 ? { sideWidth: Math.round(rect.width) } : { bottom: Math.round(rect.height + 6) })
+      if (!sheetExpanded) collapsedHeightRef.current = rect.height
+      onTourInsets(window.innerWidth > 720 ? { sideWidth: Math.round(rect.width) } : { bottom: Math.round((sheetExpanded ? collapsedHeightRef.current : rect.height) + 6) })
     }
     report()
     const observer = new ResizeObserver(report)
     observer.observe(element)
     window.addEventListener('resize', report)
     return () => { observer.disconnect(); window.removeEventListener('resize', report) }
-  }, [cardOpen, ideaStep, tourStep, treeStep, garageStep, mode])
+  }, [cardOpen, ideaStep, tourStep, treeStep, garageStep, mode, sheetExpanded])
 
   return (
     <>
@@ -205,7 +213,8 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
         </div>
       )}
       {card && (
-        <div className={`tour-card ${mode === 'ideas' ? 'is-ideas' : ''} ${card.tone} ${cardWaiting ? 'is-waiting' : ''}`} ref={cardRef} style={card.tone !== 'is-plans-guide-card' && window.innerWidth > 720 && cardLeft !== null ? { left: cardLeft, right: 'auto' } : undefined} role="dialog" aria-label="Erklärung" key={card.key}>
+        <div className={`tour-card ${mode === 'ideas' ? 'is-ideas' : ''} ${card.tone} ${cardWaiting ? 'is-waiting' : ''} ${sheetExpanded ? 'is-expanded' : ''}`} ref={cardRef} style={card.tone !== 'is-plans-guide-card' && window.innerWidth > 720 && cardLeft !== null ? { left: cardLeft, right: 'auto' } : undefined} role="dialog" aria-label="Erklärung" key={card.key} onWheel={(event) => { if (event.deltaY > 0) setSheetExpanded(true) }} onTouchStart={(event) => { touchStartY.current = event.touches[0]?.clientY ?? 0 }} onTouchMove={(event) => { if (touchStartY.current - (event.touches[0]?.clientY ?? touchStartY.current) > 20) setSheetExpanded(true) }} onScroll={(event) => { if (event.currentTarget.scrollTop > 0) setSheetExpanded(true) }}>
+          <button type="button" className="tour-close" onClick={closeCard} aria-label="Erklärung schließen">×</button>
           <div className="tour-text">
             <strong>{card.title}</strong>
             <p>{card.text}</p>
