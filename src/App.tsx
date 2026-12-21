@@ -1016,7 +1016,7 @@ function App() {
             </button>
             {uiVisible && appMode === 'ideas' && (isAreaView || isZoneFocused || ideaFocus === 'plans') && (
               <button className="legend-trigger" type="button" aria-label="Filter öffnen" aria-expanded={legendOpen} aria-controls="legend-panel" onClick={() => { setLegendHintDone(true); setLegendOpen(true) }}>
-                <svg className="filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18M6 12h12M9 20h6" /></svg>
+                <svg className="filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7h18M6 12h12M9 17h6" /></svg>
                 <span>Filter</span>
               </button>
             )}

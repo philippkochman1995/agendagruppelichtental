@@ -1148,11 +1148,16 @@ button { color: inherit; }
 .tour-card.is-ideas .tour-next { background: #14523b; }
 /* A drawn back arrow sits inside the far left of every coloured tour card. */
 .tour-card { flex-direction: column; align-items: stretch; }
-.tour-close { display: none; }
+.tour-sheet-header { display: none; }
+.tour-content { display: flex; flex-direction: column; gap: inherit; min-height: 0; }
 @media (max-width: 720px) {
-  .tour-card { max-height: 75dvh; overflow-y: auto; overscroll-behavior: contain; line-height: 1.4; }
+  .tour-card { max-height: 75dvh; overflow: hidden; line-height: 1.4; }
   .tour-card.is-expanded { top: 0; height: 100dvh; max-height: 100dvh; border-radius: 0; padding-top: max(12px, env(safe-area-inset-top)); }
-  .tour-close { display: grid; place-items: center; position: sticky; top: 0; z-index: 1; align-self: flex-end; flex: 0 0 32px; width: 32px; height: 32px; margin: -4px -8px -6px 0; border-radius: 50%; background: inherit; font-size: 27px; }
+  .tour-sheet-header { display: block; position: relative; flex: 0 0 32px; height: 32px; }
+  .tour-sheet-header::before { content: ''; position: absolute; top: 6px; left: calc(50% - 18px); width: 36px; height: 4px; border-radius: 999px; background: currentColor; opacity: .35; }
+  .tour-close { display: grid; place-items: center; position: absolute; top: 0; right: -8px; z-index: 1; width: 32px; height: 32px; margin: 0; border-radius: 50%; background: inherit; color: inherit; font-size: 27px; }
+  .tour-content { flex: 0 1 auto; overflow-y: auto; overscroll-behavior: contain; }
+  .tour-card.is-expanded .tour-content { flex: 1 1 auto; }
 }
 .tour-actions { width: 100%; flex-direction: row; align-items: center; justify-content: flex-end; gap: 10px; }
 .tour-actions .tour-back {

@@ -213,16 +213,18 @@ export function MapDock({ mode, selectedMode, onMode, onTourFinish, ideaStep, on
         </div>
       )}
       {card && (
-        <div className={`tour-card ${mode === 'ideas' ? 'is-ideas' : ''} ${card.tone} ${cardWaiting ? 'is-waiting' : ''} ${sheetExpanded ? 'is-expanded' : ''}`} ref={cardRef} style={card.tone !== 'is-plans-guide-card' && window.innerWidth > 720 && cardLeft !== null ? { left: cardLeft, right: 'auto' } : undefined} role="dialog" aria-label="Erklärung" key={card.key} onWheel={(event) => { if (event.deltaY > 0) setSheetExpanded(true) }} onTouchStart={(event) => { touchStartY.current = event.touches[0]?.clientY ?? 0 }} onTouchMove={(event) => { if (touchStartY.current - (event.touches[0]?.clientY ?? touchStartY.current) > 20) setSheetExpanded(true) }} onScroll={(event) => { if (event.currentTarget.scrollTop > 0) setSheetExpanded(true) }}>
-          <button type="button" className="tour-close" onClick={closeCard} aria-label="Erklärung schließen">×</button>
-          <div className="tour-text">
-            <strong>{card.title}</strong>
-            <p>{card.text}</p>
-          </div>
-          <div className="tour-actions">
-            {card.canGoBack && <button type="button" className="tour-back" onClick={card.previous} aria-label="Vorheriger Schritt"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M26 16.3c-6.8-.4-13.2-.3-20 .1m.4 0c2-2.1 4.1-4.1 6.2-6.3M6.4 16.4c2.2 1.8 4.3 3.9 6.4 5.9" /></svg></button>}
-            {completedTours.has(mode) && <button type="button" className="tour-skip" onClick={card.skip}>Überspringen</button>}
-            <button type="button" className="tour-next" onClick={card.next}>{card.nextLabel}</button>
+        <div className={`tour-card ${mode === 'ideas' ? 'is-ideas' : ''} ${card.tone} ${cardWaiting ? 'is-waiting' : ''} ${sheetExpanded ? 'is-expanded' : ''}`} ref={cardRef} style={card.tone !== 'is-plans-guide-card' && window.innerWidth > 720 && cardLeft !== null ? { left: cardLeft, right: 'auto' } : undefined} role="dialog" aria-label="Erklärung" key={card.key} onWheel={(event) => { if (event.deltaY > 0) setSheetExpanded(true) }} onTouchStart={(event) => { touchStartY.current = event.touches[0]?.clientY ?? 0 }} onTouchMove={(event) => { if (touchStartY.current - (event.touches[0]?.clientY ?? touchStartY.current) > 12) setSheetExpanded(true) }}>
+          <div className="tour-sheet-header"><button type="button" className="tour-close" onClick={closeCard} aria-label="Erklärung schließen">×</button></div>
+          <div className="tour-content" onScroll={(event) => { if (event.currentTarget.scrollTop > 0) setSheetExpanded(true) }}>
+            <div className="tour-text">
+              <strong>{card.title}</strong>
+              <p>{card.text}</p>
+            </div>
+            <div className="tour-actions">
+              {card.canGoBack && <button type="button" className="tour-back" onClick={card.previous} aria-label="Vorheriger Schritt"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M26 16.3c-6.8-.4-13.2-.3-20 .1m.4 0c2-2.1 4.1-4.1 6.2-6.3M6.4 16.4c2.2 1.8 4.3 3.9 6.4 5.9" /></svg></button>}
+              {completedTours.has(mode) && <button type="button" className="tour-skip" onClick={card.skip}>Überspringen</button>}
+              <button type="button" className="tour-next" onClick={card.next}>{card.nextLabel}</button>
+            </div>
           </div>
         </div>
       )}
